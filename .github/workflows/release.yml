@@ -41,7 +41,7 @@ jobs:
       - name: Resolve version
         id: ver
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="1.1.0"; fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="1.2.0"; fi
           echo "name=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "RoomDeck Music ${VERSION}"
 
