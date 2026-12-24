@@ -31,6 +31,7 @@ jobs:
       - name: Commit source files
         run: |
           set -euo pipefail
+          rm -f .github/workflows/release.yml .github/workflows/import.yml
           git config user.name "RoomDeck Bot"
           git config user.email "roomdeck-bot@users.noreply.github.com"
           git add -A
