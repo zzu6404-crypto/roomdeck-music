@@ -31,9 +31,9 @@ jobs:
           mkdir -p src
           unzip -q -o src.zip -d src
           test -f src/www/js/app.js
-          test -f src/.github/workflows/release.yml
+          rm -rf src/.github
           cp -r src/. "$GITHUB_WORKSPACE/"
-          rm -f .github/workflows/release.yml
+          git status --short | head -n 40
 
       - name: Commit and push main
         run: |
