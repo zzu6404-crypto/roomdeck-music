@@ -1,8 +1,10 @@
 package de.roomdeck.music;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -24,6 +26,7 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -37,7 +40,9 @@ import java.util.concurrent.Executors;
  * Local HTTP server on the phone.
  *  - /app/...            the app UI itself (loopback only; WebView loads http://127.0.0.1:PORT/app/index.html)
  *  - /ping?k=KEY         pairing check used by the TV
- *  - /tvstate?k=KEY      hand-off state: the phone POSTs its player state, the TV polls it
+ *  - /tvstate?k=KEY      hand-off state: the phone POSTs its player state, the music TV app polls it
+ *  - /tvnow?k=KEY        now-playing state for RoomDeck TV: the phone POSTs state + timed lyrics, RoomDeck TV polls it
+ *  - /tvnowcmd?k=KEY     remote commands from RoomDeck TV: TV POSTs {cmd}, the phone polls and runs them
  *  - /proxy?k=KEY        YouTube Music API proxy (allowlisted hosts only), JSON in / JSON out, CORS *
  *  - /stream?k=&u=&ua=   audio stream proxy with Range pass-through, CORS *
  *  - /tv.wgt             the Tizen TV widget for Apps2Samsung
@@ -55,12 +60,21 @@ public class MusicServer {
     private int port;
     private volatile boolean running;
     private volatile String tvState = "";
+    private volatile String tvNow = "";
+    private final ArrayList<String> tvCmds = new ArrayList<String>();
     private File wgtFile;
 
     public MusicServer(Context ctx, AssetManager assets) {
         this.ctx = ctx.getApplicationContext();
         this.assets = assets;
-        this.key = randomKey(24);
+        // Stable key across app restarts (saved on first start); TVs pair once with this key.
+        SharedPreferences sp = this.ctx.getSharedPreferences("roomdeck_music", Context.MODE_PRIVATE);
+        String saved = sp.getString("server_key", "");
+        if (saved == null || !saved.matches("[A-Za-z0-9]{24}")) {
+            saved = randomKey(24);
+            sp.edit().putString("server_key", saved).apply();
+        }
+        this.key = saved;
     }
 
     private static String randomKey(int len) {
@@ -250,7 +264,13 @@ public class MusicServer {
     }
 
     private static void sendJson(OutputStream out, int code, String json) throws IOException {
-        send(out, code, code == 200 ? "OK" : "Error", "application/json; charset=utf-8", json.getBytes("UTF-8"), null);
+        sendJson(out, code, json, false);
+    }
+
+    private static void sendJson(OutputStream out, int code, String json, boolean noStore) throws IOException {
+        Map<String, String> extra = null;
+        if (noStore) { extra = new HashMap<String, String>(); extra.put("Cache-Control", "no-store"); }
+        send(out, code, code == 200 ? "OK" : "Error", "application/json; charset=utf-8", json.getBytes("UTF-8"), extra);
     }
 
     private static String readAll(InputStream in, int max, boolean close) throws IOException {
@@ -319,7 +339,7 @@ public class MusicServer {
             if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
             JSONObject o = new JSONObject();
             o.put("app", APP_NAME);
-            o.put("version", "1.2.0");
+            o.put("version", "1.3.0");
             o.put("ok", true);
             o.put("loggedIn", YtAuth.isLoggedIn(ctx));
             o.put("name", YtAuth.isLoggedIn(ctx) ? YtAuth.name(ctx) : "");
@@ -338,6 +358,47 @@ public class MusicServer {
             }
             if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
             sendJson(out, 200, tvState.length() > 0 ? tvState : "{}");
+            return;
+        }
+
+        if (path.equals("/tvnow")) {
+            if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
+            if (method.equals("POST")) {
+                String body = new String(bodyBytes, "UTF-8");
+                if (body.length() == 0 || body.length() > 65536) { sendJson(out, 400, "{\"error\":\"bad state\"}"); return; }
+                tvNow = body;
+                sendJson(out, 200, "{\"ok\":true}");
+                return;
+            }
+            if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
+            sendJson(out, 200, tvNow.length() > 0 ? tvNow : "{}", true);
+            return;
+        }
+
+        if (path.equals("/tvnowcmd")) {
+            if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
+            if (method.equals("POST")) {
+                String body = new String(bodyBytes, "UTF-8");
+                String cmd = "";
+                try { cmd = new JSONObject(body).optString("cmd", ""); } catch (Exception e) { cmd = ""; }
+                if (!(cmd.equals("prev") || cmd.equals("toggle") || cmd.equals("next") || cmd.equals("stop"))) {
+                    sendJson(out, 400, "{\"error\":\"bad cmd\"}"); return;
+                }
+                synchronized (tvCmds) {
+                    if (tvCmds.size() < 20) tvCmds.add(cmd);
+                }
+                sendJson(out, 200, "{\"ok\":true}");
+                return;
+            }
+            if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
+            JSONArray arr = new JSONArray();
+            synchronized (tvCmds) {
+                for (int i = 0; i < tvCmds.size(); i++) arr.put(tvCmds.get(i));
+                tvCmds.clear();
+            }
+            JSONObject res = new JSONObject();
+            res.put("cmds", arr);
+            sendJson(out, 200, res.toString(), true);
             return;
         }
 

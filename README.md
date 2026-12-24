@@ -4,7 +4,7 @@
 
 Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem YouTube-Music-Konto an und siehst dann deine gelikten Titel, Playlists, Alben und Interpreten. Das Handy holt Musik und Streams über einen eingebauten lokalen Server und spielt sie auf dem Handy oder – im gleichen WLAN – auf dem Fernseher ab.
 
-**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.2.0.apk` (Handy) und `RoomDeck-Music-TV-1.2.0.wgt` (TV, steckt zusätzlich in der Handy-App).
+**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.3.0.apk` (Handy) und `RoomDeck-Music-TV-1.3.0.wgt` (TV, steckt zusätzlich in der Handy-App).
 
 | Handy | Fernseher |
 | --- | --- |
@@ -14,6 +14,14 @@ Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem Yo
 | ![Design & Einstellungen](docs/screens/phone-design.png) | ![TV-Player](docs/screens/tv-player.png) |
 
 Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`phone-search-suggest.png`), Suche mit Filtern (`phone-search.png`), Warteschlange mit Werkzeugen und Verlauf (`phone-queue-tools.png`), Hell-Theme (`phone-home-light.png`), Rosé-Theme (`phone-home-rose.png`), TV-Bildschirmschoner (`tv-dim.png`), TV-Design (`tv-design.png`).
+
+## Was neu ist in 1.3.0
+
+- **Synchroner Songtext wie bei Apple Music und Spotify:** Die Zeile, in der du gerade bist, leuchtet auf – hell, fett und etwas größer; die anderen Zeilen sind gedimmt und leicht unscharf. Die Liste scrollt automatisch mit und hält die aktive Zeile in der Mitte. Tippst du eine Zeile an (auf dem TV: **OK**), springt der Song zu deren Zeitmarke. Instrumental-Pausen zeigen drei pulsierende Punkte. Die Zeitmarken kommen direkt aus YouTube Music (Quelle LyricFind bzw. Musixmatch, kein weiterer Dienst); fehlen sie für einen Titel, bleibt der Klartext mit einem Hinweis.
+- **Stabile Kopplung:** Der Server-Schlüssel der Handy-App bleibt jetzt über Neustarts erhalten. Bisher wurde er bei jedem App-Start neu erzeugt, sodass Fernseher nach jedem Neustart neu gekoppelt werden mussten. **Einmalig nach dem Update:** TV-App bzw. RoomDeck TV einmal neu koppeln, weil der alte Schlüssel nicht mehr gilt.
+- **RoomDeck TV (Glas-Startbildschirm):** Im TV-Sheet gibt es den neuen Abschnitt **3 · RoomDeck TV** – Code oben rechts in RoomDeck TV eingeben, **Verbinden**. Die Handy-App schickt dann Spielstand (Titel, Interpret, Position, Dauer, Wiedergabe/Pause) und die zeitgestempelten Songtextzeilen an ihren lokalen Server (`/tvnow`); RoomDeck TV holt sie im Sekundentakt und kann **Weiter, Zurück, Play/Pause und Stopp** per Fernbedienung schicken (`/tvnowcmd`). Die beiden Widgets (Player und Songtext) richtest du im RoomDeck Studio 4.0.0 unter **TV-App → Musik-Widgets** ein.
+- **Hilfe bei der TV-Installation:** Abschnitt **4 · Wenn der TV „anderes Zertifikat“ meldet** im TV-Sheet und in der Installation unten – der Dialog „RoomDeck-Music-TV ersetzen?“ mit „Entfernen und installieren“ ist normal und kein Fehler der App.
+- **TV-App (Musik) 1.3.0:** Songtext synchron in 42 px, aktive Zeile hervorgehoben und zentriert, Zeilen mit **OK** antippbar (springt zur Zeitmarke), Klartext-Fallback mit Hinweis; Server meldet Version 1.3.0.
 
 ## Was neu ist in 1.2.0
 
@@ -54,7 +62,7 @@ Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`
 - **Fernseher** (nur Handy-App) – TV koppeln und die TV-App per Apps2Samsung auf den Samsung-TV bringen.
 - **TV-App** – 1920×1080-Oberfläche mit Fernbedienungssteuerung (Pfeile, OK, Zurück, Play/Pause), Warteschlange, Design, Konto-Status, Mediathek (inkl. angemeldeter Feeds), Suche mit Filtern, Songtext in großer Schrift, Übernahme-Banner vom Handy und Bildschirmschoner.
 
-## Was 1.2.0 bewusst nicht kann
+## Was 1.3.0 bewusst nicht kann
 
 Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTube Music sie ohne Premium-Konto/DRM nicht hergibt, teils, weil sie einen eigenen Dienst oder sehr viel mehr Arbeit brauchen:
 
@@ -63,7 +71,7 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 - **Echtes Gapless, Beat-/Tempo-Übergänge (AutoMix):** Die Überblendung ist ein reines Lautstärke-Fade über den vorhandenen Titeln; AutoMix/Beatmatching gibt es nicht.
 - **Offline-Downloads / Cache:** nicht enthalten; Wiedergabe braucht Internet (TV zusätzlich die geöffnete Handy-App).
 - **KI-Funktionen („Ask Music“, Chat-Playlists, KI-Cover):** nicht enthalten – dafür bräuchte es einen KI-Dienst mit Schlüssel.
-- **Synchronisierte Songtexte, Übersetzungen, Share-Cards:** Der Songtext kommt als reiner Text von YouTube Music (Quelle LyricFind), ohne Zeitmarken, Hervorhebung oder Scroll-Sync.
+- **Wortgenaues Karaoke, Übersetzungen, Share-Cards:** Hervorgehoben wird die ganze aktuelle Zeile, nicht einzelne Wörter. Zeitgestempelte Zeilen gibt es nur für Titel, für die YouTube Music sie liefert (nicht für jeden Titel); sonst erscheint der Klartext ohne Hervorhebung.
 - **Social, gemeinsame Playlists, Jam, Deep-Links, Jahresrückblick:** nicht enthalten.
 - **Lockscreen-Player, MediaSession, Widgets, Car, Sprachsteuerung:** nicht enthalten; die App ist eine WebView-App mit eigenem Player.
 - **Multi-Account / Familienprofile, Alters-/Explicit-Filter, Profil-Ausschlüsse:** nicht enthalten; „Privat hören“ betrifft nur den lokalen Verlauf (YouTube selbst bekommt die Anfragen weiterhin).
@@ -73,7 +81,7 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 
 ### 1. Handy-App
 
-1. `RoomDeck-Music-1.2.0.apk` aus den Releases herunterladen und auf dem Android-Handy installieren (Installation aus unbekannten Quellen erlauben).
+1. `RoomDeck-Music-1.3.0.apk` aus den Releases herunterladen und auf dem Android-Handy installieren (Installation aus unbekannten Quellen erlauben).
 2. App öffnen – ohne Konto nutzbar. Für die eigene Mediathek oben auf das Personen-Symbol tippen und anmelden.
 
 ### 2. Anmeldung mit YouTube Music
@@ -91,6 +99,7 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 3. **Apps2Samsung** öffnen (oder über den Knopf in der App herunterladen und installieren).
 4. In der App auf **„TV-App an Apps2Samsung senden“** tippen – Apps2Samsung öffnet sich mit der Adresse `http://<Handy-IP>:8787/tv.wgt`. Alternativ die Adresse kopieren und in Apps2Samsung unter **URL** einfügen.
 5. In Apps2Samsung **Installieren** wählen und den Samsung-TV auswählen. Der TV muss im gleichen WLAN wie das Handy sein, und die Handy-App muss dabei geöffnet bleiben.
+6. **Meldet der TV „Die installierte Kopie wurde mit einem anderen Zertifikat signiert“** (Dialog „RoomDeck-Music-TV 1.3.0 ersetzen?“): Das ist kein Fehler der App – Apps2Samsung signiert die `.wgt` für jeden Fernseher neu. Tippe auf **„Entfernen und installieren“**. Die alte Kopie und ihre Daten auf dem TV werden gelöscht, die App wird frisch installiert. Danach zeigt der TV wieder einen Code – kopple ihn unter **4 · TV mit dem Handy verbinden** neu. In Apps2Samsung unter **Einstellungen → Installieren** schaltest du **„Immer neues Zertifikat“** aus, dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.
 
 Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN ausgeliefert – es wird kein PC und kein USB-Kabel gebraucht.
 
@@ -100,7 +109,18 @@ Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN aus
 2. Auf dem Handy **TV** antippen, den Code eingeben, **Verbinden**.
 3. Nach wenigen Sekunden erscheint die Musik auf dem Fernseher. Der TV merkt sich das Handy und übernimmt den Anmeldestatus des Handys.
 
-### 5. Musik vom Handy auf den TV übernehmen
+### 5. RoomDeck TV (Glas-Startbildschirm) mit dem Handy verbinden
+
+RoomDeck TV ist die zweite TV-App aus dem RoomDeck-Repo (eigener Glas-Startbildschirm mit Uhr, Datum, Kacheln und Musik-Widgets).
+
+1. **RoomDeck TV 3.0.0** aus dem [RoomDeck-Release](https://github.com/zzu6404-crypto/roomdeck/releases/latest) (`RoomDeck-TV-3.0.0.wgt`) wie oben über Apps2Samsung installieren und öffnen.
+2. Oben rechts steht der 6-stellige TV-Code. Auf dem Handy **TV** antippen, zu **3 · RoomDeck TV** scrollen, Code eingeben, **Verbinden**.
+3. Im **RoomDeck Studio 4.0.0** (gleiches Release) unter **TV-App → Musik-Widgets** den Player und/oder Songtext einschalten, im Vorschau-Bild verschieben und anpassen, dann **An TV senden**.
+4. RoomDeck Music auf dem Handy geöffnet lassen und Musik abspielen – der TV zeigt Titel, Cover, Fortschritt und den Songtext mit leuchtender Zeile. Mit den Pfeiltasten wechselst du zwischen Kacheln und den Player-Knöpfen, **OK** drückt den Knopf (Weiter, Zurück, Play/Pause, Stopp).
+
+Die Kopplung für RoomDeck TV läuft wie bei der Musik-TV-App über `ntfy.sh` (Thema `rdtv-<code>`, Nachricht `RDMUSIC <LAN-Adresse> <Schlüssel>`); danach redet der TV direkt im WLAN mit dem Handy-Server.
+
+### 6. Musik vom Handy auf den TV übernehmen
 
 1. Auf dem Handy einen Titel abspielen und im Player auf **Auf TV** tippen (Handy und TV sind verbunden, Handy-App bleibt geöffnet).
 2. Auf dem Fernseher erscheint oben das Banner **„Läuft auf dem Handy“** mit Titel und Position.
@@ -109,15 +129,17 @@ Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN aus
 ## Grenzen – bitte ehrlich wissen
 
 - **Wiedergabe auf dem Handy nicht auf echter Hardware bestätigt.** Der Ablauf (frische `visitorData` über `/youtubei/v1/visitor_id`, dann Player-Anfrage mit `visitorData` und `X-Goog-Visitor-Id` an `VISIONOS 1.04` / `1.02` / `IOS_PRODUCER`) lieferte im Live-Test aus der Entwicklungsumgebung direkte AAC-Stream-URLs, ein Testvideo ließ sich per Range-Anfrage byteweise laden. Bei Musiktiteln schaltete YouTube die Rechenzentrums-IP der Entwicklungsumgebung mit „Melde dich an, damit wir sehen, dass du kein Bot bist“ ab. Ob dein Handy im Heimnetz jeden Titel ohne Anmeldung abspielt, ist deshalb offen – bitte nach dem Update ausprobieren. Klappt ein Titel nicht, hilft dort die Anmeldung.
-- **1.2.0 ist hier nur mit Attrappen geprüft:** Equalizer, Normalisierung, Überblendung, Autoplay-Radio, Vorschläge, Filter, Songtext, „Auf TV“ und der TV-Banner liefen in Headless-Chromium gegen nachgebaute Server-Antworten (echte Antworten als Fixtures für Radio, Vorschläge, Songtext und gefilterte Suche). Auf echtem Handy/TV mit echtem WebView und echtem Tizen-WebKit ist nichts davon ausprobiert – besonders Equalizer/Web Audio kann auf älteren Geräten fehlen; dann zeigt die App einen Hinweis und spielt ohne Effekte weiter.
-- **Songtext:** kommt nur als Text von YouTube Music (LyricFind) – nicht für jeden Titel verfügbar, keine Zeitmarken, kein Mitscrollen. Auf dem TV bleibt der Text stehen und läuft nicht mit.
+- **1.3.0 ist hier nur mit Attrappen geprüft:** Der synchrone Songtext (Hervorhebung, Zentrierung, Zeilensprung, Klartext-Fallback) lief in Headless-Chromium gegen eine echte, zeitgestempelte YouTube-Music-Antwort (`fixtures/lyrics-timed.json.gz`, 35 Zeilen, Quelle LyricFind); die RoomDeck-TV-Brücke (`/tvnow`, `/tvnowcmd`) lief gegen einen Mock-Handy-Server. Die RoomDeck-TV-Widgets selbst (Player, Songtext, Fokus, Befehle) sind im RoomDeck-Repo mit Mock-Server und Headless-Chromium geprüft. Auf echtem Handy/TV mit echtem WebView und echtem Tizen-WebKit ist nichts davon ausprobiert – besonders Equalizer/Web Audio kann auf älteren Geräten fehlen; dann zeigt die App einen Hinweis und spielt ohne Effekte weiter.
+- **Songtext:** Zeitgestempelte Zeilen liefert YouTube Music über den `ANDROID_MUSIC`-Client (live mit zwei Titeln geprüft: 35 und 45 Zeilen, Quellen LyricFind und Musixmatch; bei einem dritten Titel lautete die Antwort „Der Songtext ist aktuell nicht verfügbar“). Nicht für jeden Titel verfügbar; dann zeigt die App den Klartext ohne Hervorhebung. Die Zeitmarken sind die Angaben von YouTube Music – bei Live-Versionen oder langen Instrumental-Teilen kann die Zeile leicht neben der Musik liegen. In der Musik-TV-App wird die aktive Zeile ebenfalls hervorgehoben; RoomDeck TV rechnet die Position aus dem letzten Stand der Handy-App plus Uhrzeit hoch und gleicht etwa jede Sekunde ab.
+- **RoomDeck TV (Widgets):** Die Widgets funktionieren nur, solange RoomDeck Music auf dem Handy geöffnet ist und beide Geräte im gleichen WLAN sind. Ist das Handy länger als zwei Abfragen nicht erreichbar, zeigen die Widgets „Handy nicht erreichbar“ und versuchen es weiter. Der TV braucht die Uhrzeit vom Handy-Stand; gehen die Uhren stark auseinander, springt die Zeile beim nächsten Abgleich.
+- **Stabile Kopplung:** Der Schlüssel wird jetzt beim ersten Start erzeugt und bleibt gespeichert. Alte Paarungen (RoomDeck Music TV und RoomDeck TV) müssen nach dem Update einmal neu gekoppelt werden.
 - **Überblendung:** Nur Ausblenden am Titelende und Einblenden am Start des nächsten Titels; Titel werden nicht übereinander gemischt, Lücken zwischen Titeln bleiben.
 - **„Auf TV“:** Nur in eine Richtung (Handy → TV). Der TV pollt den Stand alle 2,5 Sekunden, solange er auf der Startseite ist; Änderungen auf dem TV gehen nicht zurück aufs Handy. Beide Geräte müssen im gleichen WLAN sein und die Handy-App muss laufen.
 - **„Privat hören“:** Verhindert nur das Speichern im lokalen Verlauf („Zuletzt gespielt“) – die Anfragen gehen weiter an YouTube Music.
 - **Anmeldung nicht auf echtem Gerät getestet:** Es gab hier kein Android-Handy mit Google-Konto. Der Login-Flow (WebView-Fenster → Cookies → Prüfung über `account_menu` mit `SAPISIDHASH`) und der Cookie-Fallback sind im Code und mit Tests gegen Attrappen geprüft, nicht gegen ein echtes Google-Konto. Google blockiert Anmeldungen in eingebetteten Browsern teilweise – dafür ist „Cookie einfügen“ gedacht. Kinderkonten mit Elternaufsicht werden nicht unterstützt.
 - **Kein Test auf echtem Handy/Fernseher:** WebView-Ton, Fernbedienung auf Tizen, die Kopplung über ntfy, die Installation über Apps2Samsung und der Bildschirmschoner sind hier nur mit Mocks (Headless-Chromium, lokale Server) geprüft. Die App ist mit derselben Signatur wie RoomDeck gebaut, damit sie sich wie gewohnt installieren lässt.
 - **Nur mit geöffneter Handy-App:** Der lokale Server läuft, solange die App auf dem Handy geöffnet ist (der Bildschirm bleibt während der Nutzung an). Musik läuft auf dem Handy im Vordergrund; auf dem TV wird der Ton vom Handy durchgereicht – das Handy muss also an bleiben und im WLAN sein.
-- **Kopplung:** Der Code wird über den öffentlichen Dienst `ntfy.sh` ausgetauscht (nur LAN-Adresse + Zufallsschlüssel, keine Musikdaten, kein Konto). Dafür braucht das Handy kurz Internet.
+- **Kopplung:** Der Code wird über den öffentlichen Dienst `ntfy.sh` ausgetauscht (nur LAN-Adresse + Schlüssel, keine Musikdaten, kein Konto). Dafür braucht das Handy kurz Internet – danach läuft alles im WLAN.
 - **Werbefrei** heißt hier: Die App zeigt keine Werbung und keine Tracker. Die Musik kommt direkt aus den offiziellen YouTube-Music-Endpunkten, ohne YouTube-Werbung abzuspielen.
 - Podcasts lassen sich öffnen, sind aber nicht auf Wiedergabe optimiert.
 
@@ -133,19 +155,21 @@ Handy (Android)                                    Fernseher (Tizen)
 │ MusikServer (Java, Port 8787)│◄────────────────►│  XHR → /proxy, /stream    │
 │  /proxy  → YouTube Music API │                  │  /tvstate → Handy-Stand   │
 │  /stream → Audio (Range)     │                  │  ntfy-Poll nur beim       │
-│  /tvstate → Player-Stand     │                  │  Koppeln                  │
-│  /tv.wgt → TV-App für Apps2  │                  └───────────────────────────┘
+│  /tvstate → Player-Stand     │                  │  Koppeln, dann /tvnow     │
+│  /tvnow → Stand + Zeilen     │                  │  /tvnowcmd → Weiter/Stopp │
+│  /tvnowcmd ← Fernbedienung   │                  └───────────────────────────┘
+│  /tv.wgt → TV-App für Apps2  │                    (RoomDeck TV: eigene App)
 │  /ping                        │
 └──────────────────────────────┘
 ```
 
 - **Gemeinsame Web-UI** (`www/`): ES5/HTML/CSS, läuft in Android-WebView und im alten Tizen-WebKit. Kein Framework, keine externen Schriften, keine CDN-Abhängigkeiten.
-- **`www/js/core.js`**: YouTube-Music-Anfragen (WEB_REMIX, Client-Version und Visitor-Data frisch von `music.youtube.com`), Parser für Startseite/Charts/Neuerscheinungen/Suche (mit Filtern)/Sammlung/Mediathek-Feeds, Stream-Auswahl (AAC bevorzugt, Klangqualität wählbar), Player-Anfragen inkl. `visitor_id` sowie Vorschläge, Radio und Songtext (`next` → `browse` → `musicDescriptionShelfRenderer`).
-- **`www/js/app.js`**: Oberfläche, Player, Warteschlange mit Werkzeugen und Verlauf, 28 Design-/Wiedergabe-Optionen, Equalizer/Normalisierung/Überblendung, Autoplay-Radio, „Privat hören“, Songtext-Sheet, „Auf TV“/Übernahme-Banner, Bildschirmschoner, Konto-Sheet, Mediathek, TV-Sheet, TV-Kopplung, Fokus-Navigation für die Fernbedienung.
+- **`www/js/core.js`**: YouTube-Music-Anfragen (WEB_REMIX, Client-Version und Visitor-Data frisch von `music.youtube.com`), Parser für Startseite/Charts/Neuerscheinungen/Suche (mit Filtern)/Sammlung/Mediathek-Feeds, Stream-Auswahl (AAC bevorzugt, Klangqualität wählbar), Player-Anfragen inkl. `visitor_id` sowie Vorschläge, Radio und Songtext (`next` sucht die `MPLYt…`-Kennung; `browse` mit `ANDROID_MUSIC` liefert zeitgestempelte Zeilen aus `timedLyricsModel.lyricsData.timedLyricsData`, `browse` mit `WEB_REMIX` den Klartext aus `musicDescriptionShelfRenderer`).
+- **`www/js/app.js`**: Oberfläche, Player, Warteschlange mit Werkzeugen und Verlauf, 28 Design-/Wiedergabe-Optionen, Equalizer/Normalisierung/Überblendung, Autoplay-Radio, „Privat hören“, synchrones Songtext-Sheet (Hervorhebung, Auto-Zentrierung, Zeilensprung, Klartext-Fallback), „Auf TV“/Übernahme-Banner, RoomDeck-TV-Brücke (Spielstand + Zeilen per `/tvnow`, Fernbedienbefehle per `/tvnowcmd`), Bildschirmschoner, Konto-Sheet, Mediathek, TV-Sheet mit RoomDeck-TV- und Zertifikat-Hilfe, TV-Kopplung, Fokus-Navigation für die Fernbedienung.
 - **`android/.../YtAuth.java`**: Anmeldung. Speichert Cookie und Kontoname nur lokal (`rdm_account`), erzeugt `SAPISIDHASH`-Header und hängt sie an Anfragen an `music.youtube.com` (auch im Proxy für den TV). Prüft den Login über `account/account_menu`.
-- **`android/.../MusicServer.java`**: lokaler HTTP-Server. `/proxy` darf nur `music.youtube.com`, `www.youtube.com`, `youtubei.googleapis.com` (nur HTTPS); `/stream` nur `*.googlevideo.com` (nur HTTPS) und reicht `Range` durch. `/tvstate` nimmt den Player-Stand des Handys an (nur mit dem Zufallsschlüssel, höchstens 256 KB) und gibt ihn dem TV zurück. `/ping` meldet Version, Login-Status und Kontoname an den TV.
-- **`android/.../MainActivity.java`**: WebView, Login-Fenster (ohne `; wv`-Kennung, Popups bleiben im Fenster), JS-Brücke (`http`, `connectTv`, `openHelper`, `downloadHelper`, `openTvSource`, `copy`, `setTheme`, `netType`, `loginStatus`, `loginStart`, `loginPaste`, `loginLogout`), Zurück-Taste, `roomdeckmusic://tv?code=…`.
-- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.2.0.wgt`; die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
+- **`android/.../MusicServer.java`**: lokaler HTTP-Server. `/proxy` darf nur `music.youtube.com`, `www.youtube.com`, `youtubei.googleapis.com` (nur HTTPS); `/stream` nur `*.googlevideo.com` (nur HTTPS) und reicht `Range` durch. `/tvstate` nimmt den Player-Stand des Handys an (nur mit dem Schlüssel, höchstens 256 KB) und gibt ihn dem Musik-TV zurück. `/tvnow` nimmt den Spielstand inklusive Songtextzeilen für RoomDeck TV an (höchstens 64 KB); `/tvnowcmd` nimmt Befehle (`prev`, `toggle`, `next`, `stop`) von RoomDeck TV entgegen, die die Handy-App abholt und ausführt. Der Schlüssel wird beim ersten Start erzeugt und in den App-Einstellungen gespeichert; CORS ist für die Widget-Zugriffe aus dem TV offen. `/ping` meldet Version, Login-Status und Kontoname an den TV.
+- **`android/.../MainActivity.java`**: WebView, Login-Fenster (ohne `; wv`-Kennung, Popups bleiben im Fenster), JS-Brücke (`http`, `connectTv` → ntfy `rdm-tv-<code>`, `connectRoomTv` → ntfy `rdtv-<code>`, `openHelper`, `downloadHelper`, `openTvSource`, `copy`, `setTheme`, `netType`, `loginStatus`, `loginStart`, `loginPaste`, `loginLogout`), Zurück-Taste, `roomdeckmusic://tv?code=…`.
+- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.3.0.wgt`; die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
 
 ## Datenschutz
 
@@ -154,7 +178,8 @@ Handy (Android)                                    Fernseher (Tizen)
 - Einstellungen, Verlauf, ausgeschlossene Start-Reihen, Suchverlauf und TV-Kopplung bleiben lokal auf dem Gerät. „Privat hören“ stoppt das Speichern neuer Verlaufseinträge; „Zuletzt gesucht“ lässt sich in der Suche leeren.
 - Der Player-Stand für „Auf TV“ (Titel, Position, Warteschlange) bleibt im Speicher des Handys und wird nur im lokalen WLAN an den TV gegeben.
 - Ansichten/Suchen gehen direkt vom Gerät an YouTube Music (kein eigener Server dazwischen).
-- Beim Koppeln wird einmalig `RDMUSIC <LAN-Adresse> <Schlüssel>` an das ntfy-Thema `rdm-tv-<code>` gesendet; der Schlüssel gilt nur, solange die Handy-App läuft.
+- Beim Koppeln wird einmalig `RDMUSIC <LAN-Adresse> <Schlüssel>` an das ntfy-Thema `rdm-tv-<code>` (Musik-TV-App) bzw. `rdtv-<code>` (RoomDeck TV) gesendet; der Schlüssel bleibt auf dem Handy gespeichert, solange die App installiert ist.
+- Der Spielstand für RoomDeck TV (Titel, Interpret, Position, Dauer, Songtextzeilen) liegt nur im Speicher des Handy-Servers und wird nur im lokalen WLAN an den TV gegeben. Die zeitgestempelten Songtextzeilen kommen wie der übrige Songtext direkt von YouTube Music; es ist kein zusätzlicher Songtext-Dienst beteiligt.
 
 ## Bauen & testen
 
@@ -171,7 +196,7 @@ bash scripts/build-tv-wgt.sh
 bash scripts/build-apk.sh
 ```
 
-Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.2.0.apk` und `RoomDeck-Music-TV-1.2.0.wgt`.
+Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.3.0.apk` und `RoomDeck-Music-TV-1.3.0.wgt`.
 
 Die APK ist mit demselben Schlüssel signiert wie RoomDeck (SHA-256 `1ac986fe…`). Baut GitHub Actions später eine neue Version, wird dafür ein eigener Schlüssel erzeugt – es sei denn, im Repository ist das Secret `MUSIC_KEYSTORE_BASE64` hinterlegt.
 
@@ -184,7 +209,7 @@ node tests/test-core.js
 node tests/test-ui.js
 ```
 
-Die Tests decken Parser (inkl. Vorschläge, Radio, Suche mit Filtern, Songtext), Player-Anfragen mit `visitorData`, Qualitätswahl, Mediathek-Feeds, Konto-Sheet, komplettes Handy-Bedienfließen inkl. JS-Brücken-Stub, alle 28 Einstellungsgruppen samt Persistenz und Zurücksetzen, „Kein Interesse“, „Privat hören“, Warteschlange mit Verschieben/„Als Nächstes“/Verlauf, Suche mit Vorschlägen/Filtern/Verlauf, Songtext-Sheet, „Auf TV“, TV-Sheet-Aktionen, TV-Kopplung, Übernahme-Banner, TV-Songtext, TV-Bildschirmschoner, Fokus-Navigation und TV-Player ab. Sie ersetzen keinen Test auf echter Hardware und keinen echten YouTube-Abruf.
+Die Tests (43 Parser-Prüfungen, 123 Oberflächen-Prüfungen) decken Parser (inkl. Vorschläge, Radio, Suche mit Filtern, Songtext und zeitgestempeltem Songtext `ANDROID_MUSIC`), Player-Anfragen mit `visitorData`, Qualitätswahl, Mediathek-Feeds, Konto-Sheet, komplettes Handy-Bedienfließen inkl. JS-Brücken-Stub, alle 28 Einstellungsgruppen samt Persistenz und Zurücksetzen, „Kein Interesse“, „Privat hören“, Warteschlange mit Verschieben/„Als Nächstes“/Verlauf, Suche mit Vorschlägen/Filtern/Verlauf, synchrones Songtext-Sheet (Hervorhebung, Zentrierung, Zeilensprung, Klartext-Fallback), „Auf TV“, RoomDeck-TV-Brücke (`/tvnow`-Spielstand mit Zeilen, Fernbedienbefehle über `/tvnowcmd`), TV-Sheet inkl. RoomDeck-TV-Kopplung und Zertifikat-Hilfe, TV-Kopplung, Übernahme-Banner, TV-Songtext (42 px, aktive Zeile), TV-Bildschirmschoner, Fokus-Navigation und TV-Player ab. Sie ersetzen keinen Test auf echter Hardware und keinen echten YouTube-Abruf.
 
 ## Projektstruktur
 
@@ -201,4 +226,4 @@ docs/screens/         Screenshots aus den UI-Tests (Mock-Covertitel)
 ## Bedienung
 
 - **Handy:** Tippen; Zurück-Taste schließt Player/Ebenen oder springt aus einer Sammlung zurück. Im Player öffnen die Knöpfe oben rechts Songtext (Textsymbol), „Auf TV“ (Bildschirm) und die Warteschlange.
-- **TV-Fernbedienung:** Pfeiltasten bewegen den Fokus, **OK** aktiviert, **Zurück** schließt Player/Ebenen oder geht zur Startseite, **Play/Pause** schaltet die Wiedergabe. In Such- und Code-Feldern öffnet **OK** die Bildschirmtastatur, **Zurück** schließt sie. Auf dem Übernahme-Banner genügt **OK**, um die Handy-Session zu übernehmen. Im Songtext schließt **Zurück** nur den Text. Nach 45 Sekunden ohne Eingabe dimmt der Bildschirmschoner den TV; jede Taste weckt ihn.
+- **TV-Fernbedienung:** Pfeiltasten bewegen den Fokus, **OK** aktiviert, **Zurück** schließt Player/Ebenen oder geht zur Startseite, **Play/Pause** schaltet die Wiedergabe. In Such- und Code-Feldern öffnet **OK** die Bildschirmtastatur, **Zurück** schließt sie. Auf dem Übernahme-Banner genügt **OK**, um die Handy-Session zu übernehmen. Im Songtext schließt **Zurück** nur den Text; **OK** auf einer Zeile springt zu deren Zeitmarke. Handy: Tippen auf eine Zeile im Songtext springt ebenfalls dorthin. Nach 45 Sekunden ohne Eingabe dimmt der Bildschirmschoner den TV; jede Taste weckt ihn.

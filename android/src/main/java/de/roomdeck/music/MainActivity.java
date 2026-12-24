@@ -41,7 +41,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.2.0";
+    private static final String VERSION = "1.3.0";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
     private static final String NTFY = "https://ntfy.sh/";
@@ -430,36 +430,54 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void connectTv(final String code, final int cbId) {
+            final String clean = code == null ? "" : code.trim().toUpperCase(Locale.US);
+            if (!clean.matches("[A-Z0-9]{6}")) {
+                JSONObject res = new JSONObject();
+                try { res.put("ok", false); res.put("error", "Ungültiger Code"); } catch (Exception ignored) { /* ignore */ }
+                deliver(cbId, res);
+                return;
+            }
+            pairViaNtfy("rdm-tv-" + clean.toLowerCase(Locale.US), cbId, "rdm-connect-tv");
+        }
+
+        /* RoomDeck TV (glass start screen): the TV code is shown top right, topic rdtv-<code>. */
+        @JavascriptInterface
+        public void connectRoomTv(final String code, final int cbId) {
+            final String clean = code == null ? "" : code.trim().toLowerCase(Locale.US);
+            if (!clean.matches("[a-z0-9]{6}")) {
+                JSONObject res = new JSONObject();
+                try { res.put("ok", false); res.put("error", "Ungültiger Code"); } catch (Exception ignored) { /* ignore */ }
+                deliver(cbId, res);
+                return;
+            }
+            pairViaNtfy("rdtv-" + clean, cbId, "rdm-connect-room-tv");
+        }
+
+        /* Sends "RDMUSIC <http://phone-ip:port> <key>" to the ntfy topic the TV polls. */
+        private void pairViaNtfy(final String topic, final int cbId, String threadName) {
             new Thread(new Runnable() {
                 @Override public void run() {
                     JSONObject res = new JSONObject();
                     HttpURLConnection c = null;
                     try {
-                        String clean = code == null ? "" : code.trim().toUpperCase(Locale.US);
-                        if (!clean.matches("[A-Z0-9]{6}")) {
-                            res.put("ok", false);
-                            res.put("error", "Ungültiger Code");
+                        String base = "http://" + MusicServer.lanIp() + ":" + server.getPort();
+                        c = (HttpURLConnection) new URL(NTFY + topic).openConnection();
+                        c.setConnectTimeout(12000);
+                        c.setReadTimeout(15000);
+                        c.setRequestMethod("POST");
+                        c.setDoOutput(true);
+                        c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                        c.setRequestProperty("User-Agent", "RoomDeckMusic/" + VERSION);
+                        byte[] out = ("RDMUSIC " + base + " " + server.getKey()).getBytes("UTF-8");
+                        OutputStream os = c.getOutputStream();
+                        os.write(out);
+                        os.close();
+                        int status = c.getResponseCode();
+                        if (status >= 200 && status < 300) {
+                            res.put("ok", true);
                         } else {
-                            String base = "http://" + MusicServer.lanIp() + ":" + server.getPort();
-                            String topic = "rdm-tv-" + clean.toLowerCase(Locale.US);
-                            c = (HttpURLConnection) new URL(NTFY + topic).openConnection();
-                            c.setConnectTimeout(12000);
-                            c.setReadTimeout(15000);
-                            c.setRequestMethod("POST");
-                            c.setDoOutput(true);
-                            c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
-                            c.setRequestProperty("User-Agent", "RoomDeckMusic/" + VERSION);
-                            byte[] out = ("RDMUSIC " + base + " " + server.getKey()).getBytes("UTF-8");
-                            OutputStream os = c.getOutputStream();
-                            os.write(out);
-                            os.close();
-                            int status = c.getResponseCode();
-                            if (status >= 200 && status < 300) {
-                                res.put("ok", true);
-                            } else {
-                                res.put("ok", false);
-                                res.put("error", "Server antwortet mit HTTP " + status);
-                            }
+                            res.put("ok", false);
+                            res.put("error", "Server antwortet mit HTTP " + status);
                         }
                     } catch (Exception e) {
                         try {
@@ -471,7 +489,7 @@ public class MainActivity extends Activity {
                     }
                     deliver(cbId, res);
                 }
-            }, "rdm-connect-tv").start();
+            }, threadName).start();
         }
 
         @JavascriptInterface

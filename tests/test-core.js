@@ -354,6 +354,55 @@ ok('lyricsNextRequest and lyricsBrowseRequest stay on music.youtube.com', () => 
   assert.strictEqual(b.body.browseId, 'MPLYt_trb2SFvN6s5-3');
 });
 
+console.log('timed lyrics');
+ok('timedLyricsRequest asks the ANDROID_MUSIC client for the MPLYt browse id', () => {
+  const req = RD.timedLyricsRequest(fx('boot.json'), 'MPLYt_trb2SFvN6s5-3');
+  assert.ok(/music\.youtube\.com\/youtubei\/v1\/browse/.test(req.url));
+  assert.strictEqual(req.body.browseId, 'MPLYt_trb2SFvN6s5-3');
+  const c = req.body.context.client;
+  assert.strictEqual(c.clientName, 'ANDROID_MUSIC');
+  assert.strictEqual(c.clientVersion, '7.21.50');
+  assert.strictEqual(c.androidSdkVersion, 34);
+  assert.strictEqual(c.hl, 'de');
+  assert.strictEqual(req.headers['Content-Type'], 'application/json');
+  assert.ok(/com\.google\.android\.apps\.youtube\.music\/7\.21\.50/.test(req.headers['User-Agent']), req.headers['User-Agent']);
+});
+const timed = RD.parseTimedLyrics(fx('lyrics-timed.json'));
+ok('parseTimedLyrics reads the timed lines with start/end times and source', () => {
+  assert.ok(timed.lines.length >= 30, 'lines: ' + timed.lines.length);
+  assert.deepStrictEqual(timed.lines[0], { t: '♪', s: 0, e: 6330 });
+  assert.strictEqual(timed.lines[1].t, "Don't cry, snowman, not in front of me");
+  assert.strictEqual(timed.lines[1].s, 6330);
+  assert.strictEqual(timed.lines[1].e, 10640);
+  assert.strictEqual(timed.source, 'Quelle: LyricFind');
+  assert.ok(timed.lines.every((l) => typeof l.s === 'number' && typeof l.e === 'number' && l.e >= l.s && l.t.length > 0));
+  for (let i = 1; i < timed.lines.length; i++) assert.ok(timed.lines[i].s >= timed.lines[i - 1].s, 'sorted at ' + i);
+  assert.ok(timed.text.indexOf("Don't cry, snowman") === 0 && timed.text.indexOf('♪') < 0);
+});
+ok('parseTimedLyrics merges consecutive instrumental lines and tolerates junk', () => {
+  const j = { contents: [{ elementRenderer: { newElement: { type: { componentType: { model: { timedLyricsModel: { lyricsData: { sourceMessage: 'Quelle: Test', timedLyricsData: [
+    { lyricLine: '♪', cueRange: { startTimeMilliseconds: '500', endTimeMilliseconds: '2000' } },
+    { lyricLine: '♪', cueRange: { startTimeMilliseconds: '2000', endTimeMilliseconds: '4500' } },
+    { lyricLine: '', cueRange: { startTimeMilliseconds: '4500', endTimeMilliseconds: '4600' } },
+    { lyricLine: 'Hallo Welt', cueRange: { startTimeMilliseconds: '4600', endTimeMilliseconds: '9000' } },
+    { lyricLine: '   ', cueRange: { startTimeMilliseconds: '9000' } },
+    { lyricLine: 'Zweite Zeile', cueRange: {} }
+  ] } } } } } } } }] };
+  const r = RD.parseTimedLyrics(j);
+  assert.deepStrictEqual(r.lines, [
+    { t: 'Zweite Zeile', s: 0, e: 0 },
+    { t: '♪', s: 500, e: 4500 },
+    { t: 'Hallo Welt', s: 4600, e: 9000 }
+  ]);
+  assert.strictEqual(r.source, 'Quelle: Test');
+  assert.strictEqual(r.text, 'Zweite Zeile\nHallo Welt');
+});
+ok('parseTimedLyrics on plain or empty responses gives no lines', () => {
+  assert.deepStrictEqual(RD.parseTimedLyrics(fx('lyrics.json')), { lines: [], source: '', text: '' });
+  assert.deepStrictEqual(RD.parseTimedLyrics({}), { lines: [], source: '', text: '' });
+  assert.deepStrictEqual(RD.parseTimedLyrics(null), { lines: [], source: '', text: '' });
+});
+
 console.log('helpers');
 ok('allowlists', () => {
   assert.ok(RD.isAllowedApiUrl('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false'));

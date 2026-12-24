@@ -18,7 +18,7 @@ const fx = (n) => {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : zlib.gunzipSync(fs.readFileSync(p + '.gz')).toString('utf8');
 };
 const HOME = fx('home.json'), CHARTS = fx('charts.json'), NEWREL = fx('newrel.json'), SEARCH = fx('search.json'), PLAYLIST = fx('playlist.json');
-const SUGGEST = fx('suggestions.json'), RADIO = fx('radio.json'), NEXTFX = fx('next.json'), LYRICS = fx('lyrics.json'), SEARCH_SONGS = fx('search-songs.json'), SEARCH_VIDEOS = fx('search-videos.json');
+const SUGGEST = fx('suggestions.json'), RADIO = fx('radio.json'), NEXTFX = fx('next.json'), LYRICS = fx('lyrics.json'), LYRICS_TIMED = fx('lyrics-timed.json'), SEARCH_SONGS = fx('search-songs.json'), SEARCH_VIDEOS = fx('search-videos.json');
 const BOOT = JSON.parse(fx('boot.json'));
 const TOKEN = 'KEY1234567890abcdef';
 
@@ -34,7 +34,7 @@ function makeWav(seconds, freq) {
 }
 const WAV = makeWav(8, 330);
 
-const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0 };
+const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0, tvNow: '', tvCmds: [], lyricsTimedOff: false, timedLyricsCalls: 0 };
 
 function mockProxy(env) {
   const url = env.url || '';
@@ -55,7 +55,14 @@ function mockProxy(env) {
     if (id === 'FEmusic_liked_videos') return { status: 200, body: SEARCH };
     if (id === 'FEmusic_liked_playlists' || id === 'FEmusic_liked_albums') return { status: 200, body: HOME };
     if (id === 'FEmusic_library_corpus_track_artists') return { status: 200, body: CHARTS };
-    if (String(id).indexOf('MPLYt') === 0) return { status: 200, body: LYRICS };
+    if (String(id).indexOf('MPLYt') === 0) {
+      const client = ((body.context || {}).client || {}).clientName || '';
+      if (client === 'ANDROID_MUSIC') {
+        state.timedLyricsCalls++;
+        return { status: 200, body: state.lyricsTimedOff ? {} : LYRICS_TIMED };
+      }
+      return { status: 200, body: LYRICS };
+    }
     return { status: 200, body: PLAYLIST };
   }
   if (url.indexOf('/youtubei/v1/search') >= 0) {
@@ -136,7 +143,7 @@ function startServer() {
       }
       if (p === '/ping') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
-        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.2.0', ok: true, loggedIn: true, name: 'Test Konto' }));
+        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.3.0', ok: true, loggedIn: true, name: 'Test Konto' }));
       }
       if (p === '/tvstate') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
@@ -146,6 +153,16 @@ function startServer() {
         }
         state.tvStateGets++;
         return send(200, 'application/json', state.tvState || '{}');
+      }
+      if (p === '/tvnow') {
+        if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
+        if (req.method === 'POST') { state.tvNow = await readBody(req); return send(200, 'application/json', '{"ok":true}'); }
+        return send(200, 'application/json', state.tvNow || '{}');
+      }
+      if (p === '/tvnowcmd') {
+        if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
+        if (req.method === 'POST') { let b = {}; try { b = JSON.parse(await readBody(req)); } catch (e) { b = {}; } state.tvCmds.push(b.cmd); return send(200, 'application/json', '{"ok":true}'); }
+        return send(200, 'application/json', JSON.stringify({ cmds: state.tvCmds.splice(0) }));
       }
       if (p === '/stream') {
         state.streamCalls++;
@@ -190,7 +207,7 @@ function startServer() {
         if (!tv && rel === 'index.html') {
           // Stub of the Android JS bridge (same method names/signatures as MainActivity.Bridge).
           const bridge = '<script>window.AndroidMusic = {' +
-            'info: function () { return JSON.stringify({ ip: "192.168.1.50", port: 8787, key: "' + TOKEN + '", version: "1.2.0", helper: true }); },' +
+            'info: function () { return JSON.stringify({ ip: "192.168.1.50", port: 8787, key: "' + TOKEN + '", version: "1.3.0", helper: true }); },' +
             'netType: function (cbId) { window.__netTypeCalls = (window.__netTypeCalls || 0) + 1; window.__rdNative(cbId, JSON.stringify({ ok: true, type: window.__netMode || "wifi" })); },' +
             'loginStatus: function (cbId) { window.__rdNative(cbId, JSON.stringify({ ok: true, loggedIn: !!window.__loginState, name: window.__loginState || "" })); },' +
             'loginStart: function (cbId) { window.__loginStartCalls = (window.__loginStartCalls || 0) + 1; setTimeout(function () { window.__loginState = "Test Konto"; window.__rdNative(cbId, JSON.stringify({ ok: true, loggedIn: true, name: "Test Konto" })); }, 60); },' +
@@ -198,6 +215,7 @@ function startServer() {
             'loginLogout: function (cbId) { window.__loginState = ""; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'http: function (method, url, headersJson, body, cbId) { fetch("/proxy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url, method: method, headers: JSON.parse(headersJson || "{}"), body: body || "" }) }).then(function (r) { return r.text(); }).then(function (t) { window.__rdNative(cbId, t); }).catch(function (e) { window.__rdNative(cbId, JSON.stringify({ status: 0, error: String(e) })); }); },' +
             'connectTv: function (code, cbId) { window.__lastTvCode = code; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
+            'connectRoomTv: function (code, cbId) { window.__lastRoomTvCode = code; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'openHelper: function (cbId) { window.__helperOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'downloadHelper: function (cbId) { window.__helperOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'openTvSource: function (cbId) { window.__tvSourceOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
@@ -287,14 +305,37 @@ async function phoneFlow(browser, base) {
   check('mini player mirrors the current track', (await page.textContent('#mini-title')) === firstTitle);
   await page.screenshot({ path: path.join(SCREENS, 'phone-player.png') });
 
-  // lyrics sheet (plain text from YouTube Music)
+  // lyrics sheet: time-synced lines, active line highlighted and centered, tap to seek
   await page.click('#player [data-act="lyrics"]');
-  await page.waitForSelector('#sheet-lyrics.on .lyr-text', { timeout: 10000 });
-  const lyr = await page.textContent('#sheet-lyrics .lyr-text');
-  check('lyrics sheet shows the song text from YouTube Music', lyr.indexOf("Don't cry, snowman") >= 0 && lyr.indexOf('Mrs. Snow') > 0, lyr.slice(0, 60));
-  check('lyrics sheet names the source', (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LyricFind');
+  await page.waitForSelector('#sheet-lyrics.on .lyr-line', { timeout: 10000 });
+  const lyrCount = await page.$$eval('#sheet-lyrics .lyr-line', (els) => els.length);
+  const lyrText = await page.textContent('#sheet-lyrics');
+  check('lyrics sheet shows time-synced lines from YouTube Music', lyrCount >= 30 && lyrText.indexOf("Don't cry, snowman") >= 0, 'lines ' + lyrCount);
+  check('lyrics sheet names the source (LyricFind)', (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LyricFind');
+  await page.evaluate(() => { const a = document.getElementById('audio'); a.pause(); a.currentTime = 0.2; });
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.className.indexOf('instr') >= 0; }, null, { timeout: 5000 });
+  check('instrumental intro is shown as three pulsing dots', (await page.$$eval('#lyr-list .lyr-line.instr .lyr-dots i', (els) => els.length)) === 3);
   await sleep(300);
+  const off0 = await page.getAttribute('#lyr-track', 'data-off');
+  await page.evaluate(() => { document.getElementById('audio').currentTime = 6.8; });
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.textContent.indexOf("Don't cry, snowman") >= 0; }, null, { timeout: 5000 });
+  await sleep(550);
+  const hl = await page.evaluate(() => {
+    const on = document.querySelector('#lyr-list .lyr-line.on');
+    const off = document.querySelector('#lyr-list .lyr-line:not(.on)');
+    const wrap = document.getElementById('lyr-wrap').getBoundingClientRect();
+    const r = on.getBoundingClientRect();
+    return { onWeight: parseInt(getComputedStyle(on).fontWeight, 10), offWeight: parseInt(getComputedStyle(off).fontWeight, 10), onOp: parseFloat(getComputedStyle(on).opacity), offOp: parseFloat(getComputedStyle(off).opacity), offFilter: getComputedStyle(off).filter, centerDelta: Math.abs((r.top + r.height / 2) - (wrap.top + wrap.height / 2)), was: document.querySelectorAll('#lyr-list .lyr-line.was').length, off: document.getElementById('lyr-track').getAttribute('data-off') };
+  });
+  check('active line is bright, bold and larger than the dimmed, blurred neighbours', hl.onWeight >= 800 && hl.offWeight < 800 && hl.onOp > 0.9 && hl.offOp < 0.5 && /blur/.test(hl.offFilter) && hl.was === 1, JSON.stringify(hl));
+  check('active line is centered and the list scrolls along', hl.centerDelta < 40 && hl.off !== off0, 'delta ' + hl.centerDelta + ' off ' + off0 + ' → ' + hl.off);
   await page.screenshot({ path: path.join(SCREENS, 'phone-lyrics.png') });
+  await page.evaluate(() => { document.getElementById('audio').currentTime = 0.1; });
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.className.indexOf('instr') >= 0; }, null, { timeout: 5000 });
+  await page.click('#lyr-list .lyr-line[data-lyr="1"]');
+  await sleep(200);
+  const jumped = await page.evaluate(() => ({ t: document.getElementById('audio').currentTime, on: (document.querySelector('#lyr-list .lyr-line.on') || {}).textContent || '' }));
+  check('tapping a line jumps the song to its start time', jumped.t >= 6.2 && jumped.t <= 6.6 && jumped.on.indexOf("Don't cry, snowman") >= 0, JSON.stringify(jumped));
   await page.click('#sheet-lyrics [data-act="close-sheet"]');
   await sleep(200);
   check('closing lyrics returns to the player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
@@ -306,11 +347,20 @@ async function phoneFlow(browser, base) {
   check('„Auf TV“ sends track, position and queue to the phone server', !!handoff.item && !!handoff.item.videoId && Array.isArray(handoff.queue) && handoff.queue.length === 99 && handoff.index === 0 && typeof handoff.pos === 'number' && handoff.pos >= 0, JSON.stringify({ v: handoff.item && handoff.item.videoId, q: handoff.queue && handoff.queue.length, i: handoff.index, p: handoff.pos }));
   check('„Auf TV“ confirms with a toast', (await page.textContent('#toast')).indexOf('Fernseher') >= 0, await page.textContent('#toast'));
 
-  // next
+  // next (timed lyrics switched off in the mock: the sheet must fall back to plain text)
+  state.lyricsTimedOff = true;
   await page.click('#player [data-act="next"]');
   await page.waitForFunction((prev) => document.getElementById('pl-title').textContent !== prev && document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', firstTitle, { timeout: 15000 });
   const secondTitle = await page.textContent('#pl-title');
   check('next plays the following track', secondTitle !== firstTitle, secondTitle);
+  await page.click('#player [data-act="lyrics"]');
+  await page.waitForSelector('#sheet-lyrics.on .lyr-text', { timeout: 10000 });
+  const plainLyr = await page.textContent('#sheet-lyrics');
+  check('without timed lines the sheet falls back to plain text and says so', plainLyr.indexOf("Don't cry, snowman") >= 0 && plainLyr.indexOf('keine Zeitmarken') >= 0 && (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LyricFind' && (await page.$$eval('#sheet-lyrics .lyr-line', (els) => els.length)) === 0, plainLyr.slice(0, 90));
+  state.lyricsTimedOff = false;
+  await page.click('#sheet-lyrics [data-act="close-sheet"]');
+  await sleep(200);
+  check('closing the plain-text lyrics returns to the player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
 
   // queue
   await page.click('#player [data-act="queue"]');
@@ -522,6 +572,29 @@ async function phoneFlow(browser, base) {
   await sleep(200);
   check('hidden home shelves can be shown again from the design sheet', JSON.stringify(await page.$$eval('#scr-home .shelf-title', (els) => els.map((e) => e.textContent))) === JSON.stringify(['Musik für die Weihnachtszeit', 'Song-Mixe']));
 
+  // RoomDeck TV link: phone pushes now-playing state + timed lyrics to /tvnow and runs remote commands from /tvnowcmd
+  const tvNowObj = () => { try { return JSON.parse(state.tvNow || '{}'); } catch (e) { return {}; } };
+  const waitTv = async (cond, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 8000)) { if (cond(tvNowObj())) return true; await sleep(120); } return false; };
+  const readyTv = await waitTv((j) => !!(j.item && j.item.videoId && j.lyricsState === 'ready' && j.lyrics && j.lyrics.lines && j.lyrics.lines.length >= 30 && typeof j.pos === 'number'), 15000);
+  const tvA0 = tvNowObj();
+  check('phone pushes now-playing state with timed lyrics to /tvnow', readyTv && !!(tvA0.item && tvA0.item.videoId && tvA0.item.title && tvA0.dur > 0 && tvA0.lyricsState === 'ready' && tvA0.lyrics.lines.length >= 30 && tvA0.lyrics.source === 'Quelle: LyricFind' && tvA0.lyrics.lines[1].s === 6330), JSON.stringify({ item: tvA0.item && tvA0.item.title, state: tvA0.lyricsState, lines: tvA0.lyrics && tvA0.lyrics.lines && tvA0.lyrics.lines.length, pos: tvA0.pos, dur: tvA0.dur }));
+  check('lyrics are prefetched for the TV through the ANDROID_MUSIC timed endpoint', state.timedLyricsCalls >= 2, 'calls ' + state.timedLyricsCalls);
+  await waitTv((j) => j.item && j.playing && typeof j.pos === 'number' && j.pos < 3, 10000);
+  const tvA = tvNowObj();
+  state.tvCmds.push('toggle');
+  const cmdPause = await waitTv((j) => j.playing === false && j.item && j.item.videoId === tvA.item.videoId, 6000);
+  check('remote command „toggle“ pauses the phone', cmdPause, JSON.stringify({ was: tvA.playing, now: tvNowObj().playing }));
+  state.tvCmds.push('toggle');
+  const cmdPlay = await waitTv((j) => j.playing === true && j.item && j.item.videoId === tvA.item.videoId, 6000);
+  check('remote command „toggle“ resumes playback', cmdPlay, JSON.stringify({ now: tvNowObj().playing }));
+  state.tvCmds.push('next');
+  const cmdNext = await waitTv((j) => j.item && j.item.videoId !== tvA.item.videoId && j.playing === true, 6000);
+  const tvB = tvNowObj();
+  check('remote command „next“ skips to the following track on the phone', cmdNext && (await page.textContent('#mini-title')) === tvB.item.title, (tvA.item && tvA.item.title) + ' → ' + (tvB.item && tvB.item.title));
+  state.tvCmds.push('stop');
+  const cmdStop = await waitTv((j) => j.playing === false && j.item && j.item.videoId === tvB.item.videoId && typeof j.pos === 'number' && j.pos <= 0.5, 6000);
+  check('remote command „stop“ pauses and rewinds to the start', cmdStop, JSON.stringify({ playing: tvNowObj().playing, pos: tvNowObj().pos }));
+
   // light theme + showcase look for the screenshots
   for (const [g, v] of [['bg', 'pearl'], ['accent', 'blue'], ['typeface', 'rund']]) {
     await page.click('#design-body .chip[data-group="' + g + '"][data-val="' + v + '"]');
@@ -559,6 +632,16 @@ async function phoneFlow(browser, base) {
   await page.click('[data-act="tv-copy"]');
   await sleep(120);
   check('copy button hands the LAN URL to the clipboard bridge', (await page.evaluate(() => window.__copied)) === 'http://192.168.1.50:8787/tv.wgt');
+  const tvText2 = await page.textContent('#tv-body');
+  check('TV sheet explains the certificate dialog (remove and install, Apps2Samsung setting)', tvText2.indexOf('anderes Zertifikat') >= 0 && tvText2.indexOf('Entfernen und installieren') >= 0 && tvText2.indexOf('Immer neues Zertifikat') >= 0 && tvText2.indexOf('gelöscht') >= 0);
+  check('TV sheet offers the RoomDeck TV link with its own code field', (await page.$('#rdtv-code')) !== null && tvText2.indexOf('RoomDeck TV (Glas-Startbildschirm)') >= 0 && tvText2.indexOf('oben rechts') >= 0);
+  await page.fill('#rdtv-code', 'ab');
+  await page.click('[data-act="rdtv-connect"]');
+  check('short RoomDeck TV code shows a clear hint', (await page.textContent('#rdtv-status')).indexOf('6-stelligen Code') >= 0);
+  await page.fill('#rdtv-code', 'ABC234');
+  await page.click('[data-act="rdtv-connect"]');
+  await sleep(150);
+  check('RoomDeck TV pairing sends the lowercase code to the new bridge', (await page.evaluate(() => window.__lastRoomTvCode)) === 'abc234' && (await page.textContent('#rdtv-status')).indexOf('RoomDeck TV zeigt jetzt') >= 0);
   await sleep(300);
   await page.screenshot({ path: path.join(SCREENS, 'phone-tv.png') });
   await page.click('#sheet-tv [data-act="close-sheet"]');
@@ -660,9 +743,20 @@ async function tvFlow(browser, base, ntfyPost) {
   check('TV player shows a labelled „Songtext“ button', (await page.$eval('#player .pl-textbtn .pl-btnlbl', (e) => getComputedStyle(e).display)) !== 'none');
   await page.screenshot({ path: path.join(SCREENS, 'tv-player.png') });
   await page.click('#player [data-act="lyrics"]');
-  await page.waitForSelector('#sheet-lyrics.on .lyr-text', { timeout: 10000 });
-  check('TV lyrics sheet shows the text in large type (34 px on the 1080p canvas)', (await page.$$eval('#sheet-lyrics .lyr-text', (els) => parseFloat(getComputedStyle(els[0]).fontSize))) >= 30 && (await page.textContent('#sheet-lyrics .lyr-text')).indexOf("Don't cry, snowman") >= 0);
-  await sleep(400);
+  await page.waitForSelector('#sheet-lyrics.on .lyr-line', { timeout: 10000 });
+  await page.waitForFunction(() => !!document.querySelector('#lyr-list .lyr-line.on'), null, { timeout: 5000 });
+  await page.evaluate(() => { const a = document.getElementById('audio'); a.pause(); a.currentTime = 6.6; });
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.textContent.indexOf("Don't cry, snowman") >= 0; }, null, { timeout: 5000 });
+  await sleep(600);
+  const tvLyr = await page.evaluate(() => {
+    const on = document.querySelector('#lyr-list .lyr-line.on');
+    const off = document.querySelector('#lyr-list .lyr-line:not(.on)');
+    const wrap = document.getElementById('lyr-wrap').getBoundingClientRect();
+    const r = on.getBoundingClientRect();
+    return { size: parseFloat(getComputedStyle(on).fontSize), onW: parseInt(getComputedStyle(on).fontWeight, 10), offW: parseInt(getComputedStyle(off).fontWeight, 10), onOp: parseFloat(getComputedStyle(on).opacity), offOp: parseFloat(getComputedStyle(off).opacity), centerDelta: Math.abs((r.top + r.height / 2) - (wrap.top + wrap.height / 2)), count: document.querySelectorAll('#lyr-list .lyr-line').length, text: document.getElementById('sheet-lyrics').textContent };
+  });
+  check('TV lyrics sheet shows timed lines in large type (42 px on the 1080p canvas)', tvLyr.size >= 40 && tvLyr.count >= 30 && tvLyr.text.indexOf("Don't cry, snowman") >= 0, 'size ' + tvLyr.size + ' lines ' + tvLyr.count);
+  check('TV highlights the current line bright and bold, dims the others and centers it', tvLyr.onW >= 800 && tvLyr.offW < 800 && tvLyr.onOp > 0.9 && tvLyr.offOp < 0.5 && tvLyr.centerDelta < 70, 'center ' + tvLyr.centerDelta + ' weight ' + tvLyr.onW + '/' + tvLyr.offW + ' opacity ' + tvLyr.onOp + '/' + tvLyr.offOp);
   await page.screenshot({ path: path.join(SCREENS, 'tv-lyrics.png') });
   await page.keyboard.press('Backspace');
   await sleep(300);

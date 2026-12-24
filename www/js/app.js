@@ -176,7 +176,8 @@
     search: { q: '', loading: false, error: '', shelves: null, seq: 0, filter: 'all', suggest: [], suggestOpen: false, recent: LS.get('recentSearch', []) || [] },
     homeHidden: LS.get('homeHidden', []) || [],
     net: 'wifi',
-    lyrics: { videoId: '', title: '', sub: '', loading: false, error: '', text: '', source: '', seq: 0 },
+    lyrics: { videoId: '', title: '', sub: '', loading: false, error: '', text: '', source: '', lines: [], timed: false, seq: 0, active: -1 },
+    lyricsCache: {},
     handoff: { data: null, adoptedTs: 0, timer: null, polling: false },
     pendingSeek: null, radioBusy: false, suggestSeq: 0,
     collection: { item: null, loading: false, error: '', data: null, shelves: null, fromTab: 'home' },
@@ -476,6 +477,12 @@
     saveHistory(item);
     updatePlayerUI(); updateMini();
     if (state.layer === 'queue') renderQueue();
+    if (state.lyrics.videoId !== item.videoId) {
+      if (state.layer === 'lyrics') loadLyricsFor(item);
+      else { state.lyrics.videoId = ''; state.lyrics.lines = []; state.lyrics.text = ''; state.lyrics.active = -1; }
+    }
+    if (tvBridgeOn()) tvEnsureLyrics(item);
+    pushTvStateSoon();
     resolveStream(item.videoId, function (err, res) {
       if (token !== state.token) return;
       state.resolving = false;
@@ -565,6 +572,16 @@
     state.playing = false;
     try { audio.pause(); } catch (e2) { /* ignore */ }
     updatePlayerUI(); updateMini();
+    pushTvStateSoon();
+  }
+  /* Remote „Stopp“ from RoomDeck TV: pause and rewind to the start, keep the queue. */
+  function stopPlayback() {
+    if (!currentItem()) return;
+    state.playing = false;
+    try { audio.pause(); } catch (e) { /* ignore */ }
+    try { audio.currentTime = 0; } catch (e2) { /* ignore */ }
+    updatePlayerUI(); updateMini(); updateProgress(); lyricsSync();
+    pushTvStateSoon();
   }
   /* Autoplay: append YouTube Music's radio mix for the last track of the queue. */
   function startRadio() {
@@ -1168,31 +1185,73 @@
     tvRefocusQueue('q-jump', target);
   }
 
-  /* ---------- lyrics (plain text from YouTube Music; no time stamps offered by the API) ---------- */
+  /* ---------- lyrics: time-synced lines from YouTube Music (ANDROID_MUSIC browse) with plain text fallback ---------- */
+  function fetchLyrics(item, cb) {
+    ensureBoot(function (e, boot) {
+      proxyRequest(RD.lyricsNextRequest(boot, item.videoId), function (res) {
+        if (res.error) { cb({ error: res.error }); return; }
+        var bid = RD.parseLyricsBrowseId(res.body);
+        if (!bid) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
+        proxyRequest(RD.timedLyricsRequest(boot, bid), function (res2) {
+          if (!res2.error) {
+            var t = RD.parseTimedLyrics(res2.body);
+            if (t.lines.length) { cb({ lines: t.lines, source: t.source, text: t.text }); return; }
+          }
+          proxyRequest(RD.lyricsBrowseRequest(boot, bid), function (res3) {
+            if (res3.error) { cb({ error: res3.error }); return; }
+            var l = RD.parseLyrics(res3.body);
+            if (!l.text) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
+            cb({ lines: [], source: l.source, text: l.text });
+          });
+        });
+      });
+    });
+  }
+  /* Cache per videoId (shared by the lyrics sheet and the RoomDeck-TV push). */
+  function cachedLyrics(item, cb) {
+    if (!item || !item.videoId) { cb({ error: 'kein Titel', none: true }); return; }
+    var hit = state.lyricsCache[item.videoId];
+    if (hit) {
+      if (hit.pending) { hit.waiters.push(cb); return; }
+      cb(hit); return;
+    }
+    var entry = { pending: true, waiters: [cb] };
+    state.lyricsCache[item.videoId] = entry;
+    var keys = [];
+    for (var k in state.lyricsCache) if (Object.prototype.hasOwnProperty.call(state.lyricsCache, k)) keys.push(k);
+    while (keys.length > 12) { var old = keys.shift(); if (!state.lyricsCache[old].pending) delete state.lyricsCache[old]; }
+    fetchLyrics(item, function (r) {
+      entry.pending = false;
+      entry.lines = r.lines || []; entry.text = r.text || ''; entry.source = r.source || '';
+      entry.error = r.error || ''; entry.none = !!r.none;
+      if (entry.error && !entry.none) { delete state.lyricsCache[item.videoId]; }
+      var ws = entry.waiters; entry.waiters = [];
+      for (var i = 0; i < ws.length; i++) ws[i](entry);
+    });
+  }
   function openLyrics() {
     var item = currentItem();
     if (!item) { toast('Noch kein Titel ausgewählt'); return; }
     openLayer('lyrics');
-    if (state.lyrics.videoId === item.videoId && (state.lyrics.text || state.lyrics.loading)) { renderLyrics(); return; }
-    state.lyrics = { videoId: item.videoId, title: item.title, sub: item.sub || '', loading: true, error: '', text: '', source: '', seq: (state.lyrics.seq || 0) + 1 };
+    if (state.lyrics.videoId === item.videoId && (state.lyrics.lines.length || state.lyrics.text || state.lyrics.loading)) { renderLyrics(); lyricsSync(true); return; }
+    loadLyricsFor(item);
+  }
+  function loadLyricsFor(item) {
+    if (!item) return;
+    state.lyrics = { videoId: item.videoId, title: item.title, sub: item.sub || '', loading: true, error: '', text: '', source: '', lines: [], timed: false, seq: (state.lyrics.seq || 0) + 1, active: -1 };
     var seq = state.lyrics.seq;
-    renderLyrics();
-    ensureBoot(function (e, boot) {
-      proxyRequest(RD.lyricsNextRequest(boot, item.videoId), function (res) {
-        if (seq !== state.lyrics.seq) return;
-        if (res.error) { state.lyrics.loading = false; state.lyrics.error = res.error; renderLyrics(); return; }
-        var bid = RD.parseLyricsBrowseId(res.body);
-        if (!bid) { state.lyrics.loading = false; state.lyrics.error = 'Für diesen Titel gibt es keinen Songtext.'; renderLyrics(); return; }
-        proxyRequest(RD.lyricsBrowseRequest(boot, bid), function (res2) {
-          if (seq !== state.lyrics.seq) return;
-          state.lyrics.loading = false;
-          if (res2.error) { state.lyrics.error = res2.error; renderLyrics(); return; }
-          var l = RD.parseLyrics(res2.body);
-          if (!l.text) { state.lyrics.error = 'Für diesen Titel gibt es keinen Songtext.'; renderLyrics(); return; }
-          state.lyrics.text = l.text; state.lyrics.source = l.source;
-          renderLyrics();
-        });
-      });
+    if (state.layer === 'lyrics') renderLyrics();
+    cachedLyrics(item, function (r) {
+      if (seq !== state.lyrics.seq) return;
+      state.lyrics.loading = false;
+      if (r.error && !(r.lines && r.lines.length) && !r.text) {
+        state.lyrics.error = r.error;
+        if (state.layer === 'lyrics') renderLyrics();
+        return;
+      }
+      state.lyrics.lines = r.lines || []; state.lyrics.timed = !!(r.lines && r.lines.length);
+      state.lyrics.text = r.text || ''; state.lyrics.source = r.source || '';
+      if (state.layer === 'lyrics') { renderLyrics(); lyricsSync(true); }
     });
   }
   function renderLyrics() {
@@ -1203,8 +1262,151 @@
     var html = '<div class="lyr-head"><div class="lyr-title">' + esc(l.title) + '</div><div class="lyr-sub">' + esc(l.sub) + '</div></div>';
     if (l.loading) html += '<div class="state">Songtext wird geladen …</div>';
     else if (l.error) html += '<div class="state">' + esc(l.error) + '</div>';
-    else html += '<div class="lyr-text">' + esc(l.text).replace(/\n/g, '<br>') + '</div>' + (l.source ? '<div class="lyr-src">' + esc(l.source) + '</div>' : '');
+    else if (l.lines && l.lines.length) {
+      html += '<div class="lyr-wrap" id="lyr-wrap"><div class="lyr-track" id="lyr-track"><div class="lyr-list" id="lyr-list">';
+      for (var i = 0; i < l.lines.length; i++) {
+        var ln = l.lines[i];
+        var body = ln.t === '♪'
+          ? '<span class="lyr-dots" aria-label="Instrumental"><i></i><i></i><i></i></span>'
+          : '<span class="lyr-t">' + esc(ln.t) + '</span>';
+        html += '<button type="button" class="lyr-line foc' + (ln.t === '♪' ? ' instr' : '') + '" data-act="lyr-jump" data-lyr="' + i + '" aria-label="' + (ln.t === '♪' ? 'Instrumental' : 'Zeile: ' + esc(ln.t)) + '">' + body + '</button>';
+      }
+      html += '</div></div></div>';
+      html += '<div class="lyr-foot">' + (l.source ? '<span class="lyr-src">' + esc(l.source) + '</span>' : '') + '<span class="lyr-hint">' + (TV ? 'OK auf einer Zeile springt dorthin' : 'Zeile antippen, um dorthin zu springen') + '</span></div>';
+      state.lyrics.active = -1;
+    } else {
+      html += '<div class="lyr-text">' + esc(l.text).replace(/\n/g, '<br>') + '</div>' +
+        '<div class="lyr-note">Für diesen Titel liefert YouTube Music keine Zeitmarken – der Text läuft ohne Hervorhebung.</div>' +
+        (l.source ? '<div class="lyr-src">' + esc(l.source) + '</div>' : '');
+    }
     el.innerHTML = html;
+  }
+  function activeLyricIndex(ms) {
+    var lines = state.lyrics.lines || [];
+    var idx = -1;
+    for (var i = 0; i < lines.length; i++) { if (lines[i].s <= ms) idx = i; else break; }
+    return idx;
+  }
+  /* Called on every timeupdate: moves the highlight and centers the active line. */
+  function lyricsSync(instant) {
+    var l = state.lyrics;
+    if (state.layer !== 'lyrics' || !l.lines || !l.lines.length) return;
+    var idx = activeLyricIndex(Math.round((audio.currentTime || 0) * 1000));
+    if (idx === l.active && !instant) return;
+    l.active = idx;
+    var nodes = document.querySelectorAll('#lyr-list .lyr-line');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var cls = 'lyr-line foc' + (n.className.indexOf('instr') >= 0 ? ' instr' : '') + (i === idx ? ' on' : '') + (i < idx ? ' was' : '') + (n.className.indexOf('focused') >= 0 ? ' focused' : '');
+      if (n.className !== cls) n.className = cls;
+    }
+    centerLyrics(!!instant);
+  }
+  function centerLyrics(instant) {
+    var wrap = $('lyr-wrap'), track = $('lyr-track'), list = $('lyr-list');
+    if (!wrap || !track || !list) return;
+    var lines = list.querySelectorAll('.lyr-line');
+    if (!lines.length) return;
+    var H = wrap.clientHeight;
+    if (!H) return;
+    var pad = Math.round(H * 0.42);
+    if (list.style.paddingTop !== pad + 'px') { list.style.paddingTop = pad + 'px'; list.style.paddingBottom = pad + 'px'; }
+    var off = 0;
+    if (state.lyrics.active >= 0 && lines[state.lyrics.active]) {
+      var line = lines[state.lyrics.active];
+      off = Math.round(line.offsetTop + line.offsetHeight / 2 - H / 2);
+      if (off < 0) off = 0;
+    }
+    if (instant) {
+      track.style.webkitTransition = 'none'; track.style.transition = 'none';
+      track.style.webkitTransform = 'translateY(' + (-off) + 'px)'; track.style.transform = 'translateY(' + (-off) + 'px)';
+      void track.offsetHeight;
+      track.style.webkitTransition = ''; track.style.transition = '';
+    } else {
+      track.style.webkitTransform = 'translateY(' + (-off) + 'px)'; track.style.transform = 'translateY(' + (-off) + 'px)';
+    }
+    track.setAttribute('data-off', String(off));
+  }
+  function jumpLyrics(i) {
+    var l = state.lyrics;
+    if (!l.lines || i < 0 || i >= l.lines.length) return;
+    try { audio.currentTime = l.lines[i].s / 1000; } catch (e) { /* ignore */ }
+    lyricsSync(true);
+    updateProgress();
+  }
+
+  /* ---------- RoomDeck TV link: phone pushes now-playing state + timed lyrics to /tvnow;
+     RoomDeck TV polls it and posts remote commands (next, prev, toggle, stop) to /tvnowcmd. ---------- */
+  var tvBridge = { timer: null, cmdTimer: null, busy: false, cmdBusy: false };
+  function tvBridgeOn() { return !TV && !!state.key && !!nativeBridge(); }
+  function tvLyricsState(item) {
+    if (!item) return { state: 'idle', lyrics: null };
+    var c = state.lyricsCache[item.videoId];
+    if (!c || c.pending) return { state: 'loading', lyrics: null };
+    if (c.lines && c.lines.length) return { state: 'ready', lyrics: { source: c.source || '', lines: c.lines } };
+    return { state: 'none', lyrics: null };
+  }
+  function tvEnsureLyrics(item) {
+    if (!item || !item.videoId || state.lyricsCache[item.videoId]) return;
+    cachedLyrics(item, function () { pushTvStateSoon(); });
+  }
+  function tvNowPayload() {
+    var item = currentItem();
+    if (!item) return { v: 1, ts: Date.now(), playing: false, pos: 0, dur: 0, item: null, lyricsState: 'idle', lyrics: null };
+    var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
+    var ly = tvLyricsState(item);
+    return {
+      v: 1, ts: Date.now(), playing: !!state.playing && !audio.paused,
+      pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur,
+      item: { videoId: item.videoId, title: item.title, sub: item.sub || '', thumb: item.thumb || '' },
+      lyricsState: ly.state, lyrics: ly.lyrics
+    };
+  }
+  function pushTvState() {
+    if (!tvBridgeOn() || tvBridge.busy) return;
+    tvBridge.busy = true;
+    var xhr = new XMLHttpRequest();
+    var done = false;
+    function fin() { if (done) return; done = true; tvBridge.busy = false; }
+    try { xhr.open('POST', '/tvnow?k=' + encodeURIComponent(state.key), true); } catch (e) { fin(); return; }
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.timeout = 4000;
+    xhr.onreadystatechange = function () { if (xhr.readyState === 4) fin(); };
+    xhr.onerror = fin; xhr.ontimeout = fin;
+    try { xhr.send(JSON.stringify(tvNowPayload())); } catch (e2) { fin(); }
+  }
+  function pushTvStateSoon() { setTimeout(function () { pushTvState(); }, 120); }
+  function startTvBridge() {
+    if (tvBridge.timer) return;
+    tvBridge.timer = setInterval(pushTvState, 1500);
+    tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
+    pushTvState();
+  }
+  function pollTvCmd() {
+    if (!tvBridgeOn() || tvBridge.cmdBusy) return;
+    tvBridge.cmdBusy = true;
+    var xhr = new XMLHttpRequest();
+    var done = false;
+    function fin() { if (done) return; done = true; tvBridge.cmdBusy = false; }
+    try { xhr.open('GET', '/tvnowcmd?k=' + encodeURIComponent(state.key) + '&_=' + Date.now(), true); } catch (e) { fin(); return; }
+    xhr.timeout = 3000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      fin();
+      if (xhr.status !== 200 || !xhr.responseText) return;
+      var cmds = [];
+      try { var j = JSON.parse(xhr.responseText); cmds = (j && j.cmds) || []; } catch (e2) { return; }
+      var ran = false;
+      for (var i = 0; i < cmds.length; i++) {
+        if (cmds[i] === 'next') { nextTrack(); ran = true; }
+        else if (cmds[i] === 'prev') { prevTrack(); ran = true; }
+        else if (cmds[i] === 'toggle') { togglePlay(); ran = true; }
+        else if (cmds[i] === 'stop') { stopPlayback(); ran = true; }
+      }
+      if (ran) pushTvStateSoon();
+    };
+    xhr.onerror = fin; xhr.ontimeout = fin;
+    try { xhr.send(); } catch (e3) { fin(); }
   }
 
   /* ---------- hand-off phone → TV: the phone stores the current state on its server,
@@ -1464,7 +1666,32 @@
       '<div class="tv-status" id="tv-install-status"></div>' +
       '<p class="mono">' + esc(wgt) + '</p>' +
       '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Die App bleibt auf dem Handy geöffnet, solange du die TV-App installierst oder Musik zum TV streamst.</p></div>';
+    html += '<div class="tv-card"><h3>3 · RoomDeck TV (Glas-Startbildschirm)</h3>' +
+      '<p>Mit <b>RoomDeck TV</b> werden Musik-Player und synchroner Songtext zu Widgets auf dem Startbildschirm. Öffne RoomDeck TV auf dem Fernseher – der 6-stellige Code steht oben rechts. Gib ihn hier ein:</p>' +
+      '<div class="tv-code"><input id="rdtv-code" class="inp foc" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC123"><button type="button" class="btn-accent foc" data-act="rdtv-connect">Verbinden</button></div>' +
+      '<div class="tv-status" id="rdtv-status"></div>' +
+      '<p>Die Widgets (Player mit Weiter/Stopp, Songtext mit leuchtender Zeile) richtest du im RoomDeck Studio unter <b>TV-App</b> ein und sendest sie an den TV. Lass RoomDeck Music auf dem Handy geöffnet, damit Spielstand und Songtext synchron ankommen.</p></div>';
+    html += '<div class="tv-card"><h3>4 · Wenn der TV „anderes Zertifikat“ meldet</h3>' +
+      '<p>Meldet der Fernseher beim Aktualisieren <b>„Die installierte Kopie wurde mit einem anderen Zertifikat signiert“</b> (Dialog „RoomDeck-Music-TV ersetzen?“), ist das kein Fehler der App: Apps2Samsung signiert die TV-App für jeden Fernseher neu. Tippe im Dialog auf <b>Entfernen und installieren</b>.</p>' +
+      '<div class="tv-step"><span class="tv-num">1</span><span class="tv-steptext">Im Dialog <b>Entfernen und installieren</b> wählen. Die alte Kopie und ihre Daten auf dem TV werden dabei gelöscht.</span></div>' +
+      '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext">Die TV-App installiert sich neu und zeigt wieder einen <b>6-stelligen Code</b>. Kopple den Fernseher oben unter <b>1 · Fernseher koppeln</b> erneut.</span></div>' +
+      '<div class="tv-step"><span class="tv-num">3</span><span class="tv-steptext">In Apps2Samsung unter <b>Einstellungen → Installieren</b> die Option <b>„Immer neues Zertifikat“</b> ausschalten. Dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.</span></div></div>';
     el.innerHTML = html;
+  }
+  function connectRoomTvFromInput() {
+    var inp = $('rdtv-code');
+    if (!inp) return;
+    var code = String(inp.value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    inp.value = code.toUpperCase();
+    var st = $('rdtv-status');
+    function say(msg, err) { if (st) { st.textContent = msg; st.className = 'tv-status' + (err ? ' err' : ''); } }
+    if (code.length !== 6) { say('Bitte den 6-stelligen Code oben rechts in RoomDeck TV eingeben.', true); return; }
+    say('Verbinde mit RoomDeck TV …', false);
+    if (!nativeBridge()) { say('Verbunden! RoomDeck TV zeigt jetzt Player und Songtext. (Testmodus)', false); return; }
+    callNative('connectRoomTv', [code], function (res) {
+      if (res && res.ok) say('Verbunden! RoomDeck TV zeigt jetzt Player und Songtext. Code: ' + code.toUpperCase(), false);
+      else say('Hat nicht geklappt: ' + ((res && res.error) || 'Keine Verbindung') + '. Ist RoomDeck TV geöffnet und im gleichen WLAN?', true);
+    });
   }
   function tvStatus(msg, err) {
     var el = $('tv-status');
@@ -1992,6 +2219,8 @@
     }
     if (act === 'search-go') { var si = $('search-input'); doSearch(si ? si.value : ''); if (TV && si) si.blur(); return; }
     if (act === 'tv-connect') { connectFromInput(); return; }
+    if (act === 'rdtv-connect') { connectRoomTvFromInput(); return; }
+    if (act === 'lyr-jump') { jumpLyrics(parseInt(actEl.getAttribute('data-lyr'), 10)); return; }
     if (act === 'tv-open-helper') { tvHelper(); return; }
     if (act === 'tv-send') { tvSend(); return; }
     if (act === 'tv-copy') { tvCopy(); return; }
@@ -2087,6 +2316,7 @@
       if (k === 13) {
         if (ae.id === 'search-input') { doSearch(ae.value); ae.blur(); }
         else if (ae.id === 'tv-code') { connectFromInput(); }
+        else if (ae.id === 'rdtv-code') { connectRoomTvFromInput(); }
       }
       return;
     }
@@ -2129,7 +2359,7 @@
       var p = Number(seek.value) / 1000;
       if (isFinite(audio.duration) && audio.duration > 0) {
         try { audio.currentTime = p * audio.duration; } catch (e) { /* ignore */ }
-        updateProgress();
+        updateProgress(); lyricsSync();
       }
     }, false);
 
@@ -2137,12 +2367,13 @@
       state.playing = true; state.err = '';
       resumeAudioFx();
       updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue();
+      pushTvStateSoon();
     }, false);
     audio.addEventListener('pause', function () {
-      if (state.playing) { state.playing = false; updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue(); }
+      if (state.playing) { state.playing = false; updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue(); pushTvStateSoon(); }
     }, false);
     audio.addEventListener('ended', function () { nextTrack(true); }, false);
-    audio.addEventListener('timeupdate', function () { updateProgress(); fadeTick(); }, false);
+    audio.addEventListener('timeupdate', function () { updateProgress(); fadeTick(); lyricsSync(); }, false);
     audio.addEventListener('loadedmetadata', function () {
       if (state.pendingSeek !== null && state.pendingSeek !== undefined && isFinite(audio.duration) && audio.duration > 0) {
         try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, audio.duration - 1)); } catch (e) { /* ignore */ }
@@ -2202,6 +2433,7 @@
       if (info && info.version) state.key = info.key;
       refreshNet();
       refreshAccount(function () { startApp(); });
+      if (info && info.key) startTvBridge();
     }
     setInterval(function () { if (!TV) return; var ht = $('scr-home'); if (ht && state.screen === 'home') { var c = ht.querySelector('.hero-clock'); if (c) c.textContent = clockHtml(); } }, 20000);
   }

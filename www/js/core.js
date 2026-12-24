@@ -316,6 +316,66 @@
     return { text: text.replace(/^\n+|\n+$/g, ''), source: RD.clean(RD.text(shelf.footer)) };
   };
 
+  /* Timed lyrics: the Android Music client answers the same MPLYt browse id with time stamps
+     (timedLyricsModel.lyricsData.timedLyricsData[]: lyricLine + cueRange.start/endTimeMilliseconds,
+     checked live Dec 2026). No key or login needed; hl/gl give German source labels. */
+  RD.TIMED_UA = 'com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14; en_US) gzip';
+  RD.timedLyricsRequest = function (boot, browseId) {
+    return {
+      url: 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': RD.TIMED_UA,
+        'Origin': 'https://music.youtube.com',
+        'Referer': 'https://music.youtube.com/'
+      },
+      body: {
+        context: { client: { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', androidSdkVersion: 34, osName: 'Android', osVersion: '14', hl: 'de', gl: 'DE' } },
+        browseId: browseId
+      }
+    };
+  };
+
+  RD.isInstrumentalLine = function (s) { return /^[♪♫♩🎵🎶\s]+$/.test(String(s || '')); };
+
+  /* Returns { lines: [{ t, s, e }], source, text } – times in ms, sorted by start; consecutive
+     instrumental lines (♪) are merged into one. Empty lines are dropped. */
+  RD.parseTimedLyrics = function (json) {
+    var data = null;
+    (function visit(o) {
+      if (data || !o || typeof o !== 'object') return;
+      if (isArray(o)) { for (var i = 0; i < o.length; i++) visit(o[i]); return; }
+      if (o.timedLyricsModel && o.timedLyricsModel.lyricsData) { data = o.timedLyricsModel.lyricsData; return; }
+      for (var k in o) {
+        if (Object.prototype.hasOwnProperty.call(o, k)) visit(o[k]);
+        if (data) return;
+      }
+    })(json);
+    if (!data || !isArray(data.timedLyricsData)) return { lines: [], source: '', text: '' };
+    var raw = data.timedLyricsData, lines = [];
+    for (var i = 0; i < raw.length; i++) {
+      var r = raw[i] || {};
+      var t = RD.clean(RD.text(r.lyricLine));
+      if (!t) continue;
+      var cue = r.cueRange || {};
+      var s = parseInt(cue.startTimeMilliseconds, 10); if (!isFinite(s) || s < 0) s = 0;
+      var e = parseInt(cue.endTimeMilliseconds, 10); if (!isFinite(e) || e < s) e = s;
+      var instr = RD.isInstrumentalLine(t);
+      if (instr) t = '♪';
+      var last = lines.length ? lines[lines.length - 1] : null;
+      if (instr && last && last.t === '♪') { if (e > last.e) last.e = e; continue; }
+      lines.push({ t: t, s: s, e: e });
+    }
+    for (var a = 0; a < lines.length; a++) lines[a].i = a;
+    lines.sort(function (x, y) { return x.s - y.s || x.i - y.i; });
+    var text = [], plain = [];
+    for (var j = 0; j < lines.length; j++) {
+      delete lines[j].i;
+      if (lines[j].t !== '♪') plain.push(lines[j].t);
+    }
+    return { lines: lines, source: RD.clean(RD.text(data.sourceMessage)), text: plain.join('\n') };
+  };
+
   /* Client context for the Apple / VR player clients. */
   RD.playerClient = function (client, visitorData) {
     var c = {
