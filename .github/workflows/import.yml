@@ -34,11 +34,12 @@ jobs:
           test -f src/.github/workflows/release.yml
           test -f src/fixtures/lyrics-timed.json.gz
           cp -r src/. "$GITHUB_WORKSPACE/"
-          rm -f .github/workflows/release.yml
 
       - name: Commit and push main
         run: |
           set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git checkout -- .github/workflows/release.yml
           git config user.name "RoomDeck Import"
           git config user.email "roomdeck-import@users.noreply.github.com"
           git add -A
