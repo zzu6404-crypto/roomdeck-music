@@ -1,0 +1,73 @@
+name: Import release payload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download payload and verify checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          dl() { curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -A "$UA" -o "$2" "$1"; }
+          dl "https://tmpfiles.org/dl/1798156901.65c4c530bd2ed551/wXAYPAyUy4MO/roomdeck-music-source-1.3.1.zip" src.zip
+          dl "https://tmpfiles.org/dl/1798156901.e92e1a9c533c8f6d/wLAsPTyKysH1/roomdeck-music-1.3.1.apk" RoomDeck-Music-1.3.1.apk
+          dl "https://tmpfiles.org/dl/1798156902.47aa722acc9e1f4b/wIApPpyHygoE/roomdeck-music-tv-1.3.1.wgt" RoomDeck-Music-TV-1.3.1.wgt
+          printf '%s  %s\n' \
+            '2b28f29f7657bf0e5424f961f8a35ef6774ceecac40b271a60dbce44958dee97' 'src.zip' \
+            'bcf36b1a4dfd3ded70a2e760157f3192eeef8c3a6955254cdfc60e85a2988f90' 'RoomDeck-Music-1.3.1.apk' \
+            '973e55b28a8be4cbc5df9cc7fdcab611dc649b108094b115da11e54626d47fb1' 'RoomDeck-Music-TV-1.3.1.wgt' > sums.txt
+          sha256sum -c sums.txt
+          mkdir -p src
+          unzip -q -o src.zip -d src
+          test -f src/www/js/app.js
+          test -f src/android/src/main/java/de/roomdeck/music/MainActivity.java
+          test -f src/tests/test-core.js
+          test -f src/tv/config.xml
+          cp -r src/. "$GITHUB_WORKSPACE/"
+          cd "$GITHUB_WORKSPACE"
+          git checkout -- .github/workflows/release.yml
+
+      - name: Commit and push main
+        run: |
+          set -euo pipefail
+          git config user.name "RoomDeck Import"
+          git config user.email "roomdeck-import@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.3.1: TV lyric sync, Android 15 insets, 700 ms push"
+          git push origin HEAD:main
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          RoomDeck Music 1.3.1
+
+          Neu in dieser Version
+
+          - Songtext auf dem TV bleibt nicht mehr auf der ersten Zeile stehen: RoomDeck TV 3.0.1 rechnet die Position ab dem eigenen Empfangszeitpunkt hoch und gleicht den Unterschied zwischen Handy- und TV-Uhr aus (alle 60 s neu gelernt). Dazu schickt die Handy-App den Spielstand jetzt alle 0,7 s (vorher 1,5 s) und meldet, ob wirklich abgespielt wird.
+          - Handy-App auf Android 15+: Die Oberfläche liegt jetzt zwischen Status- und Navigationsleiste, statt halb unter der Leiste zu verschwinden.
+          - Musik-TV-App 1.3.1 (RoomDeck-Music-TV-1.3.1.wgt): gleicher robuster Songtext-Sync mit Watchdog für die Abfrage und Uhren-Ausgleich.
+
+          Dazu passend: RoomDeck TV 3.0.1 und RoomDeck Studio 4.1.0 aus dem Release v3.0.1 im Repo roomdeck.
+
+          Grenzen: 1.3.1 ist in Headless-Chromium mit Mock-Handy-Server und verschobener Uhrzeit getestet (43 Parser- und 123 Oberflächen-Prüfungen); auf echtem Handy (Android 15) und echtem Samsung-TV nicht ausprobiert.
+
+          SHA-256
+          - RoomDeck-Music-1.3.1.apk: bcf36b1a4dfd3ded70a2e760157f3192eeef8c3a6955254cdfc60e85a2988f90
+          - RoomDeck-Music-TV-1.3.1.wgt: 973e55b28a8be4cbc5df9cc7fdcab611dc649b108094b115da11e54626d47fb1
+          EOF
+          gh release create v1.3.1 "$RUNNER_TEMP/RoomDeck-Music-1.3.1.apk" "$RUNNER_TEMP/RoomDeck-Music-TV-1.3.1.wgt" --repo zzu6404-crypto/roomdeck-music --title "RoomDeck Music 1.3.1" --notes-file "$RUNNER_TEMP/notes.md" --latest
