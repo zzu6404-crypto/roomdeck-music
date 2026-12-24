@@ -7,12 +7,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -41,7 +45,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.3.0";
+    private static final String VERSION = "1.3.1";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
     private static final String NTFY = "https://ntfy.sh/";
@@ -77,7 +81,20 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#05070F"));
         rootLayout = new FrameLayout(this);
+        rootLayout.setBackgroundColor(Color.parseColor("#05070F"));
         rootLayout.addView(webView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // Android 15+ draws apps edge-to-edge: keep the whole UI above the system bars (status, navigation, keyboard).
+        if (Build.VERSION.SDK_INT >= 35) {
+            final FrameLayout padded = rootLayout;
+            rootLayout.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                    padded.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                    return WindowInsets.CONSUMED;
+                }
+            });
+        }
         setContentView(rootLayout);
 
         WebSettings s = webView.getSettings();

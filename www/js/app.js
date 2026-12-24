@@ -1356,7 +1356,7 @@
     var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
     var ly = tvLyricsState(item);
     return {
-      v: 1, ts: Date.now(), playing: !!state.playing && !audio.paused,
+      v: 1, ts: Date.now(), playing: !audio.paused && !!audio.src,
       pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur,
       item: { videoId: item.videoId, title: item.title, sub: item.sub || '', thumb: item.thumb || '' },
       lyricsState: ly.state, lyrics: ly.lyrics
@@ -1378,7 +1378,7 @@
   function pushTvStateSoon() { setTimeout(function () { pushTvState(); }, 120); }
   function startTvBridge() {
     if (tvBridge.timer) return;
-    tvBridge.timer = setInterval(pushTvState, 1500);
+    tvBridge.timer = setInterval(pushTvState, 700);
     tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
     pushTvState();
   }
