@@ -33,6 +33,7 @@ jobs:
           test -f src/www/js/app.js
           rm -rf src/.github
           cp -r src/. "$GITHUB_WORKSPACE/"
+          cd "$GITHUB_WORKSPACE"
           git status --short | head -n 40
 
       - name: Commit and push main
