@@ -12,6 +12,7 @@
   <div id="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="grain"></div></div>
 
   <div id="app">
+    <div id="tv-handoff" class="tv-handoff" style="display:none"></div>
     <header id="topbar">
       <div class="brand">
         <span class="logo" id="brand-logo"></span>
@@ -59,7 +60,11 @@
       <div class="pl-top">
         <button type="button" class="iconbtn" data-act="close-player" aria-label="Player schließen"><span class="ico" data-icon="down"></span></button>
         <div class="pl-head">Läuft gerade</div>
-        <button type="button" class="iconbtn" data-act="queue" aria-label="Warteschlange"><span class="ico" data-icon="queue"></span></button>
+        <div class="pl-top-actions">
+          <button type="button" class="iconbtn pl-textbtn foc" data-act="lyrics" aria-label="Songtext"><span class="ico" data-icon="lyrics"></span><span class="pl-btnlbl">Songtext</span></button>
+          <button type="button" class="iconbtn pl-textbtn foc" id="pl-tv-btn" data-act="send-tv" aria-label="Auf dem Fernseher fortsetzen"><span class="ico" data-icon="tv"></span><span class="pl-btnlbl">Auf TV</span></button>
+          <button type="button" class="iconbtn foc" data-act="queue" aria-label="Warteschlange"><span class="ico" data-icon="queue"></span></button>
+        </div>
       </div>
       <div class="pl-body">
         <div class="pl-artwrap"><img id="pl-art" alt="Cover"><div class="pl-art-glow" id="pl-art-glow"></div></div>
@@ -91,6 +96,17 @@
         <button type="button" class="iconbtn" data-act="close-sheet" aria-label="Schließen"><span class="ico" data-icon="close"></span></button>
       </div>
       <div class="sheet-body" id="queue-body"></div>
+    </div>
+  </div>
+
+  <!-- Songtext -->
+  <div id="sheet-lyrics" class="sheet" role="dialog" aria-label="Songtext">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div><div class="sheet-title">Songtext</div><div class="sheet-sub">Aus YouTube Music · nur Text, keine Zeiten</div></div>
+        <button type="button" class="iconbtn foc" data-act="close-sheet" aria-label="Schließen"><span class="ico" data-icon="close"></span></button>
+      </div>
+      <div class="sheet-body" id="lyrics-body"></div>
     </div>
   </div>
 
@@ -130,6 +146,7 @@
   <!-- TV-Kopplung -->
   <div id="pair" class="overlay" role="dialog" aria-label="Mit Handy verbinden"></div>
 
+  <div id="tv-dim" aria-hidden="true"><span class="tv-dim-hint">Beliebige Taste weckt den Fernseher</span></div>
   <div id="toast" class="toast" role="status"></div>
 </div>
 <audio id="audio" preload="auto"></audio>

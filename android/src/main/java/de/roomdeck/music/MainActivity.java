@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
@@ -39,7 +41,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.1.0";
+    private static final String VERSION = "1.2.0";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
     private static final String NTFY = "https://ntfy.sh/";
@@ -521,6 +523,20 @@ public class MainActivity extends Activity {
                     res.put("error", "Apps2Samsung ist nicht installiert. Lade es zuerst herunter.");
                 } catch (Exception ignored) { /* ignore */ }
             }
+            deliver(cbId, res);
+        }
+
+        /* "wifi" or "mobile": decides which quality setting the app uses (WLAN vs mobile data). */
+        @JavascriptInterface
+        public void netType(final int cbId) {
+            JSONObject res = new JSONObject();
+            String type = "wifi";
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+                if (ni != null && ni.isConnected() && ni.getType() == ConnectivityManager.TYPE_MOBILE) type = "mobile";
+            } catch (Exception e) { /* default: wifi */ }
+            try { res.put("ok", true); res.put("type", type); } catch (Exception ignored) { /* ignore */ }
             deliver(cbId, res);
         }
 

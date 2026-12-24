@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
  * Local HTTP server on the phone.
  *  - /app/...            the app UI itself (loopback only; WebView loads http://127.0.0.1:PORT/app/index.html)
  *  - /ping?k=KEY         pairing check used by the TV
+ *  - /tvstate?k=KEY      hand-off state: the phone POSTs its player state, the TV polls it
  *  - /proxy?k=KEY        YouTube Music API proxy (allowlisted hosts only), JSON in / JSON out, CORS *
  *  - /stream?k=&u=&ua=   audio stream proxy with Range pass-through, CORS *
  *  - /tv.wgt             the Tizen TV widget for Apps2Samsung
@@ -53,6 +54,7 @@ public class MusicServer {
     private ServerSocket serverSocket;
     private int port;
     private volatile boolean running;
+    private volatile String tvState = "";
     private File wgtFile;
 
     public MusicServer(Context ctx, AssetManager assets) {
@@ -317,11 +319,25 @@ public class MusicServer {
             if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
             JSONObject o = new JSONObject();
             o.put("app", APP_NAME);
-            o.put("version", "1.1.0");
+            o.put("version", "1.2.0");
             o.put("ok", true);
             o.put("loggedIn", YtAuth.isLoggedIn(ctx));
             o.put("name", YtAuth.isLoggedIn(ctx) ? YtAuth.name(ctx) : "");
             sendJson(out, 200, o.toString());
+            return;
+        }
+
+        if (path.equals("/tvstate")) {
+            if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
+            if (method.equals("POST")) {
+                String body = new String(bodyBytes, "UTF-8");
+                if (body.length() == 0 || body.length() > 262144) { sendJson(out, 400, "{\"error\":\"bad state\"}"); return; }
+                tvState = body;
+                sendJson(out, 200, "{\"ok\":true}");
+                return;
+            }
+            if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
+            sendJson(out, 200, tvState.length() > 0 ? tvState : "{}");
             return;
         }
 

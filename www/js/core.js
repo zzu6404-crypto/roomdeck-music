@@ -183,12 +183,137 @@
     };
   };
 
-  RD.searchRequest = function (boot, query) {
+  /* Search filters (params checked live against music.youtube.com, Dec 2026). */
+  RD.SEARCH_FILTERS = [
+    { key: 'all', label: 'Alle', params: 'EgWKAQIIAWoMEAMQBBAJEAoQBRAV' },
+    { key: 'songs', label: 'Titel', params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA==' },
+    { key: 'albums', label: 'Alben', params: 'EgWKAQIYAWoKEAkQChAFEAMQBA==' },
+    { key: 'artists', label: 'Interpreten', params: 'EgWKAQIgAWoKEAkQChAFEAMQBA==' },
+    { key: 'playlists', label: 'Playlists', params: 'EgWKAQIoAWoKEAkQChAFEAMQBA==' },
+    { key: 'videos', label: 'Videos', params: 'EgWKAQIQAQ==' }
+  ];
+  RD.searchRequest = function (boot, query, filter) {
+    var params = RD.SEARCH_FILTERS[0].params;
+    for (var i = 0; i < RD.SEARCH_FILTERS.length; i++) {
+      if (RD.SEARCH_FILTERS[i].key === filter) { params = RD.SEARCH_FILTERS[i].params; break; }
+    }
     return {
       url: 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
       headers: RD.musicHeaders(boot),
-      body: { context: RD.musicContext(boot), query: query, params: 'EgWKAQIIAWoMEAMQBBAJEAoQBRAV' }
+      body: { context: RD.musicContext(boot), query: query, params: params }
     };
+  };
+
+  /* Autocomplete while typing (music/get_search_suggestions). */
+  RD.suggestRequest = function (boot, input) {
+    return {
+      url: 'https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false',
+      headers: RD.musicHeaders(boot),
+      body: { context: RD.musicContext(boot), input: input }
+    };
+  };
+
+  RD.parseSuggestions = function (json) {
+    var out = [];
+    var seen = {};
+    function add(s) {
+      s = RD.clean(s);
+      if (!s || seen[s.toLowerCase()]) return;
+      seen[s.toLowerCase()] = true;
+      out.push(s);
+    }
+    function visit(o) {
+      if (!o || typeof o !== 'object' || out.length >= 8) return;
+      if (isArray(o)) { for (var i = 0; i < o.length; i++) visit(o[i]); return; }
+      if (o.searchSuggestionsSectionRenderer) {
+        var c = o.searchSuggestionsSectionRenderer.contents || [];
+        for (var k = 0; k < c.length; k++) {
+          var item = c[k];
+          for (var rk in item) {
+            if (!Object.prototype.hasOwnProperty.call(item, rk)) continue;
+            var r = item[rk];
+            if (r && r.suggestion) add(RD.text(r.suggestion.runs || r.suggestion));
+          }
+        }
+        return;
+      }
+      for (var key in o) {
+        if (Object.prototype.hasOwnProperty.call(o, key)) visit(o[key]);
+      }
+    }
+    visit(json);
+    return out.slice(0, 8);
+  };
+
+  /* Radio / autoplay: YouTube Music mixes for one track (playlist id RDAMVM<videoId>). */
+  RD.radioRequest = function (boot, videoId) {
+    return {
+      url: 'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
+      headers: RD.musicHeaders(boot),
+      body: { context: RD.musicContext(boot), videoId: videoId, playlistId: 'RDAMVM' + videoId }
+    };
+  };
+
+  RD.parseRadio = function (json) {
+    var out = [];
+    var panel = findFirst(json, 'playlistPanelRenderer');
+    var list = (panel && panel.contents) || [];
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i] && list[i].playlistPanelVideoRenderer;
+      if (!r) continue;
+      var vid = r.videoId || '';
+      var title = RD.clean(RD.text(r.title));
+      if (!vid || !title || seen[vid]) continue;
+      seen[vid] = true;
+      out.push({
+        kind: 'song',
+        id: vid,
+        videoId: vid,
+        title: title,
+        sub: RD.clean(RD.text(r.longBylineText || r.shortBylineText)),
+        thumb: pickThumb(r.thumbnail)
+      });
+    }
+    return out;
+  };
+
+  /* Lyrics: the next response points at a "MPLYt…" browse id that holds the text. */
+  RD.lyricsNextRequest = function (boot, videoId) {
+    return {
+      url: 'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
+      headers: RD.musicHeaders(boot),
+      body: { context: RD.musicContext(boot), videoId: videoId }
+    };
+  };
+
+  RD.parseLyricsBrowseId = function (json) {
+    var found = '';
+    function visit(o) {
+      if (found || !o || typeof o !== 'object') return;
+      if (isArray(o)) { for (var i = 0; i < o.length; i++) visit(o[i]); return; }
+      if (typeof o.browseId === 'string' && o.browseId.indexOf('MPLYt') === 0) { found = o.browseId; return; }
+      for (var k in o) {
+        if (Object.prototype.hasOwnProperty.call(o, k)) visit(o[k]);
+        if (found) return;
+      }
+    }
+    visit(json);
+    return found;
+  };
+
+  RD.lyricsBrowseRequest = function (boot, browseId) {
+    return RD.browseRequest(boot, browseId);
+  };
+
+  /* Returns { text, source } – plain lyrics only, YouTube Music sends no time stamps here. */
+  RD.parseLyrics = function (json) {
+    var shelf = findFirst(json, 'musicDescriptionShelfRenderer');
+    if (!shelf) return { text: '', source: '' };
+    var text = RD.text(shelf.description);
+    text = String(text).replace(/\r\n?/g, '\n');
+    if (!text.replace(/\s+/g, '').length) text = '';
+    return { text: text.replace(/^\n+|\n+$/g, ''), source: RD.clean(RD.text(shelf.footer)) };
   };
 
   /* Client context for the Apple / VR player clients. */

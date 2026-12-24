@@ -248,6 +248,112 @@ ok('reports missing audio formats', () => {
   assert.ok(p.error);
 });
 
+console.log('search suggestions');
+const suggestions = RD.parseSuggestions(fx('suggestions.json'));
+ok('parseSuggestions returns type-ahead terms from YouTube Music', () => {
+  assert.ok(suggestions.length >= 4, JSON.stringify(suggestions));
+  assert.ok(suggestions.indexOf('snowman') >= 0, JSON.stringify(suggestions));
+  assert.ok(suggestions.indexOf('snowman sia') >= 0, JSON.stringify(suggestions));
+  assert.ok(suggestions.every((s) => s === RD.clean(s) && s.length > 0));
+  assert.ok(suggestions.length <= 8);
+});
+ok('parseSuggestions copes with other shapes and empty input', () => {
+  assert.deepStrictEqual(RD.parseSuggestions({}), []);
+  assert.deepStrictEqual(RD.parseSuggestions(null), []);
+  const j = { contents: [{ searchSuggestionsSectionRenderer: { contents: [
+    { musicSuggestionRenderer: { suggestion: { runs: [{ text: 'alpha' }] } } },
+    { musicSuggestionRenderer: { suggestion: { runs: [{ text: 'alpha' }] } } },
+    { musicSuggestionRenderer: { suggestion: { runs: [{ text: 'beta' }, { text: ' gamma' }] } } }
+  ] } }] };
+  assert.deepStrictEqual(RD.parseSuggestions(j), ['alpha', 'beta gamma']);
+});
+ok('suggestRequest targets the YouTube Music suggestion endpoint', () => {
+  const req = RD.suggestRequest(fx('boot.json'), 'snow');
+  assert.ok(/music\/get_search_suggestions/.test(req.url));
+  assert.strictEqual(req.body.input, 'snow');
+  assert.strictEqual(req.body.context.client.clientName, 'WEB_REMIX');
+  assert.strictEqual(req.headers['X-YouTube-Client-Name'], '67');
+});
+
+console.log('search filters');
+ok('searchRequest uses the filter params (all / songs / albums / artists / playlists / videos)', () => {
+  const boot = fx('boot.json');
+  assert.deepStrictEqual(RD.SEARCH_FILTERS.map((f) => f.key), ['all', 'songs', 'albums', 'artists', 'playlists', 'videos']);
+  assert.deepStrictEqual(RD.SEARCH_FILTERS.map((f) => f.label), ['Alle', 'Titel', 'Alben', 'Interpreten', 'Playlists', 'Videos']);
+  assert.strictEqual(RD.searchRequest(boot, 'x').body.params, RD.SEARCH_FILTERS[0].params);
+  assert.strictEqual(RD.searchRequest(boot, 'x', 'unknown').body.params, RD.SEARCH_FILTERS[0].params);
+  assert.strictEqual(RD.searchRequest(boot, 'x', 'songs').body.params, 'EgWKAQIIAWoKEAkQBRAKEAMQBA==');
+  assert.strictEqual(RD.searchRequest(boot, 'x', 'videos').body.params, 'EgWKAQIQAQ==');
+  assert.strictEqual(RD.searchRequest(boot, 'daft punk', 'albums').body.query, 'daft punk');
+});
+ok('songs filter response only yields playable song rows', () => {
+  const items = RD.parseShelves(fx('search-songs.json')).reduce((a, s) => a.concat(s.items), []);
+  assert.ok(items.length >= 10, 'rows: ' + items.length);
+  assert.ok(items.every((i) => i.kind === 'song' && i.videoId && i.title));
+  assert.strictEqual(items[0].title, 'One More Time (Radio Edit)');
+});
+ok('videos filter response yields rows with video ids', () => {
+  const items = RD.parseShelves(fx('search-videos.json')).reduce((a, s) => a.concat(s.items), []);
+  assert.ok(items.length >= 10, 'rows: ' + items.length);
+  assert.ok(items.every((i) => i.kind === 'song' && i.videoId && i.title));
+  assert.ok(items.some((i) => i.title === 'One More Time'), items.map((i) => i.title).slice(0, 5).join(' | '));
+});
+
+console.log('radio (autoplay)');
+ok('radioRequest asks next for the RDAMVM mix of a track', () => {
+  const req = RD.radioRequest(fx('boot.json'), 'ZSRzCbpIxZo');
+  assert.ok(/music\.youtube\.com\/youtubei\/v1\/next/.test(req.url));
+  assert.strictEqual(req.body.videoId, 'ZSRzCbpIxZo');
+  assert.strictEqual(req.body.playlistId, 'RDAMVMZSRzCbpIxZo');
+  assert.strictEqual(req.body.context.client.clientName, 'WEB_REMIX');
+});
+const radio = RD.parseRadio(fx('radio.json'));
+ok('parseRadio reads the 50-track radio mix with titles, artists and covers', () => {
+  assert.strictEqual(radio.length, 50);
+  assert.strictEqual(radio[0].videoId, 'ZSRzCbpIxZo');
+  assert.strictEqual(radio[0].title, 'Snowman');
+  assert.ok(/Sia/.test(radio[0].sub), radio[0].sub);
+  assert.strictEqual(radio[1].title, 'Candy Cane Lane');
+  assert.strictEqual(radio[2].videoId, '09UOuVuFs08');
+  assert.strictEqual(radio[2].title, "Rockin' Around the Christmas Tree");
+  const jingle = radio.filter((s) => s.videoId === '-nFyOtMKsmw')[0];
+  assert.ok(jingle && jingle.title === 'Jingle Bell Rock' && /Rachel Platten/.test(jingle.sub), jingle ? jingle.sub : 'missing');
+  assert.ok(radio.every((s) => s.kind === 'song' && s.videoId && s.title && s.thumb));
+  assert.strictEqual(new Set(radio.map((s) => s.videoId)).size, 50, 'no duplicates');
+});
+ok('parseRadio returns [] for unrelated json', () => {
+  assert.deepStrictEqual(RD.parseRadio({ contents: {} }), []);
+  assert.deepStrictEqual(RD.parseRadio(null), []);
+});
+
+console.log('lyrics');
+ok('parseLyricsBrowseId finds the MPLYt browse id in the next response', () => {
+  assert.strictEqual(RD.parseLyricsBrowseId(fx('next.json')), 'MPLYt_trb2SFvN6s5-3');
+  assert.strictEqual(RD.parseLyricsBrowseId({}), '');
+  assert.strictEqual(RD.parseLyricsBrowseId(null), '');
+});
+ok('parseLyrics reads the lyric text as plain lines plus the source', () => {
+  const l = RD.parseLyrics(fx('lyrics.json'));
+  assert.ok(l.text.indexOf("Don't cry, snowman, not in front of me") === 0, l.text.slice(0, 60));
+  assert.ok(l.text.indexOf('\n') > 0 && l.text.indexOf('\r') < 0, 'normalised line breaks');
+  assert.ok(l.text.indexOf("I'm Mrs. Snow") > 0);
+  assert.strictEqual(l.source, 'Quelle: LyricFind');
+  assert.ok(l.text.length > 500);
+});
+ok('parseLyrics on an empty response gives empty text', () => {
+  assert.deepStrictEqual(RD.parseLyrics({ contents: {} }), { text: '', source: '' });
+  assert.deepStrictEqual(RD.parseLyrics(null), { text: '', source: '' });
+});
+ok('lyricsNextRequest and lyricsBrowseRequest stay on music.youtube.com', () => {
+  const boot = fx('boot.json');
+  const n = RD.lyricsNextRequest(boot, 'ZSRzCbpIxZo');
+  assert.ok(/music\.youtube\.com\/youtubei\/v1\/next/.test(n.url));
+  assert.strictEqual(n.body.videoId, 'ZSRzCbpIxZo');
+  assert.strictEqual(n.body.playlistId, undefined);
+  const b = RD.lyricsBrowseRequest(boot, 'MPLYt_trb2SFvN6s5-3');
+  assert.strictEqual(b.body.browseId, 'MPLYt_trb2SFvN6s5-3');
+});
+
 console.log('helpers');
 ok('allowlists', () => {
   assert.ok(RD.isAllowedApiUrl('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false'));
