@@ -1,0 +1,57 @@
+name: Import release 1.1.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and verify payload
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          mkdir -p /tmp/payload
+          curl -fsSL -A "$UA" -o /tmp/payload/src.zip "https://tmpfiles.org/dl/1798142638.3b810829e7ed1179/wMAjPAUHObb8/roomdeck-music-source-1.1.0.zip"
+          curl -fsSL -A "$UA" -o /tmp/payload/RoomDeck-Music-1.1.0.apk "https://tmpfiles.org/dl/1798142647.133c87aae51ea1a5/wlATP7UYOSQR/roomdeck-music-1.1.0.apk"
+          curl -fsSL -A "$UA" -o /tmp/payload/RoomDeck-Music-TV-1.1.0.wgt "https://tmpfiles.org/dl/1798142648.520e4074372ba6ac/wMA9PoU4OEF0/roomdeck-music-tv-1.1.0.wgt"
+          cd /tmp/payload
+          printf '%s  %s\n' \
+            "fe48e9d07fe88a2d0c5ae3fa4ae3a1f2b0c7cd019fa39ff6f8112b71f8fba4b5" "src.zip" \
+            "0331a940e9725e602997703687387a22eec22863b1094990794f16949f3bfe9a" "RoomDeck-Music-1.1.0.apk" \
+            "1e5ab70b7da9421dbbf67bdc60768d495abc1fc83f6808bf4e58f8c59c61efdf" "RoomDeck-Music-TV-1.1.0.wgt" > sums.txt
+          sha256sum -c sums.txt
+          mkdir -p src && unzip -q src.zip -d src
+          cp -r src/. "$GITHUB_WORKSPACE/"
+      - name: Commit source
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          rm -f .github/workflows/release.yml
+          git config user.name "RoomDeck Import"
+          git config user.email "import@users.noreply.github.com"
+          git add -A
+          git commit -m "RoomDeck Music 1.1.0: playback fix, YouTube Music login, 21 setting groups"
+          git push origin HEAD:main
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## RoomDeck Music 1.1.0"
+            echo ""
+            echo "Wiedergabe repariert, Anmeldung mit YouTube Music, 21 Einstellungsgruppen."
+            echo ""
+            echo "- **Player:** frische visitorData je Client und aktuelle Clients (VISIONOS 1.04/1.02, IOS_PRODUCER 0.147.945) – direkte Audio-URLs statt „Nicht abspielbar“."
+            echo "- **Anmeldung:** Google-Login im App-Fenster oder Cookie einfügen; Mediathek mit gelikten Titeln, Playlists, Alben und Interpreten; der TV übernimmt die Anmeldung des Handys."
+            echo "- **Design & Einstellungen:** 21 Gruppen in 7 Abschnitten, u. a. OLED-Schwarz, Hell-Theme, 4 Schriftarten, Cover-Form, Player-Hintergrund, Klangqualität, Geschwindigkeit und Sleep-Timer."
+            echo "- Details und ehrliche Grenzen stehen in der README.md."
+          } > /tmp/notes.md
+          gh release create v1.1.0 /tmp/payload/RoomDeck-Music-1.1.0.apk /tmp/payload/RoomDeck-Music-TV-1.1.0.wgt --repo zzu6404-crypto/roomdeck-music --title "RoomDeck Music 1.1.0" --notes-file /tmp/notes.md --latest
