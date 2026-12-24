@@ -1,0 +1,76 @@
+name: Import release payload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download payload and verify checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          curl -fsSL --retry 3 -A "$UA" -o src.zip "https://tmpfiles.org/dl/1798144913.b08273e81e881e0b/w4A0PQLwzuil/roomdeck-music-source-1.2.0.zip"
+          curl -fsSL --retry 3 -A "$UA" -o RoomDeck-Music-1.2.0.apk "https://tmpfiles.org/dl/1798144914.69f769234de63faf/w3ACPpL4zMRu/roomdeck-music-1.2.0.apk"
+          curl -fsSL --retry 3 -A "$UA" -o RoomDeck-Music-TV-1.2.0.wgt "https://tmpfiles.org/dl/1798144914.86fe834eb6eac7d3/wFA3P1LRzvFq/roomdeck-music-tv-1.2.0.wgt"
+          printf '%s  %s\n' \
+            'bacf0db5ed8eafa6b310fa2e58080299af2b9416ea37c5831363ca16be796688' 'src.zip' \
+            '4db999781f452d450c1b490fad84233534fd5718dfae0bd5301024c1772a05e2' 'RoomDeck-Music-1.2.0.apk' \
+            '8e0612e43f0c5f53e5cb53280a83262256f58b61c7fdceb341e9c53e369a04ff' 'RoomDeck-Music-TV-1.2.0.wgt' > sums.txt
+          sha256sum -c sums.txt
+          mkdir -p src
+          unzip -q -o src.zip -d src
+          test -f src/www/js/app.js
+          test -f src/.github/workflows/release.yml
+          cp -r src/. "$GITHUB_WORKSPACE/"
+          rm -f .github/workflows/release.yml
+
+      - name: Commit and push main
+        run: |
+          set -euo pipefail
+          git config user.name "RoomDeck Import"
+          git config user.email "roomdeck-import@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.2.0: audio FX, queue tools, search filters, lyrics, TV hand-off"
+          git push origin HEAD:main
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          RoomDeck Music 1.2.0
+
+          Neu in dieser Version
+
+          - Klangqualität getrennt für WLAN und Mobilfunk (Datensparmodus 64 / Standard 128 / Hoch 256 kbit/s)
+          - Überblendung (3, 6 oder 10 s), Equalizer-Presets, Lautstärke-Normalisierung, Autoplay-Radio (nur Handy; EQ und Normalisierung über Web Audio)
+          - Warteschlange: Verschieben, „Als Nächstes“, „Zuletzt gespielt“, „In Warteschlange“
+          - Suche: Vorschläge, Filter (Alle, Titel, Alben, Interpreten, Playlists, Videos), „Zuletzt gesucht“
+          - Startseite: „Kein Interesse“ zum Ausblenden von Reihen
+          - Songtext (nur Text, ohne Zeitmarken) auf Handy und TV
+          - „Auf TV“ im Player: Der TV zeigt „Läuft auf dem Handy“ und übernimmt mit OK an der gleichen Stelle (Titel, Position, Warteschlange, Zufall, Wiederholen)
+          - TV-Bildschirmschoner: Dimmen nach 45 s und Pixel-Shift, jede Taste weckt
+          - „Privat hören“ (nichts im lokalen Verlauf speichern)
+          - 28 Einstellungsgruppen in 9 Abschnitten
+
+          Nicht enthalten: Lossless/Hi-Res, Dolby Atmos, AutoMix/Beat-Übergänge, echtes Gapless, Offline-Downloads, KI-Funktionen, Social/Jam, Lockscreen/Widget/Car/Voice, Multi-Account, TV-Fernbedienungsmodus am Handy, Echtzeit-Sync TV zum Handy, mDNS/Cast/AirPlay, AV-Receiver/Bit-Exact, Party-Queue-QR, Videowiedergabe.
+
+          Grenzen: 1.2.0 ist mit Attrappen getestet (Headless-Chromium, echte YouTube-Music-Antworten als Fixtures für Radio, Vorschläge, Songtext und gefilterte Suche); auf echtem Handy/TV nicht ausprobiert. Songtext nur Text (LyricFind). „Auf TV“ nur Handy zu TV, beide Geräte im gleichen WLAN, Handy-App geöffnet.
+
+          SHA-256
+          - RoomDeck-Music-1.2.0.apk: 4db999781f452d450c1b490fad84233534fd5718dfae0bd5301024c1772a05e2
+          - RoomDeck-Music-TV-1.2.0.wgt: 8e0612e43f0c5f53e5cb53280a83262256f58b61c7fdceb341e9c53e369a04ff
+          EOF
+          gh release create v1.2.0 "$RUNNER_TEMP/RoomDeck-Music-1.2.0.apk" "$RUNNER_TEMP/RoomDeck-Music-TV-1.2.0.wgt" --repo zzu6404-crypto/roomdeck-music --title "RoomDeck Music 1.2.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
