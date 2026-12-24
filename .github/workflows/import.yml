@@ -18,9 +18,9 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/payload /tmp/release-assets
           dl() { curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -A "Mozilla/5.0 (X11; Linux x86_64)" -o "$2" "$1"; }
-          dl "https://tmpfiles.org/dl/wJAWPAZP8Pa6/roomdeck-music-source.zip" /tmp/payload/roomdeck-music-source.zip
-          dl "https://tmpfiles.org/dl/wZATPRZI8n3M/roomdeck-music-1.0.0.apk" /tmp/release-assets/RoomDeck-Music-1.0.0.apk
-          dl "https://tmpfiles.org/dl/wfASPvZM8E1a/roomdeck-music-tv-1.0.0.wgt" /tmp/release-assets/RoomDeck-Music-TV-1.0.0.wgt
+          dl "https://tmpfiles.org/dl/1798138731.54f93abb86694f2c/wJAWPAZP8Pa6/roomdeck-music-source.zip" /tmp/payload/roomdeck-music-source.zip
+          dl "https://tmpfiles.org/dl/1798138732.95884efcae539a3f/wZATPRZI8n3M/roomdeck-music-1.0.0.apk" /tmp/release-assets/RoomDeck-Music-1.0.0.apk
+          dl "https://tmpfiles.org/dl/1798138733.a5589c5c0a7beaca/wfASPvZM8E1a/roomdeck-music-tv-1.0.0.wgt" /tmp/release-assets/RoomDeck-Music-TV-1.0.0.wgt
           echo "73d696ad6e006957b8f58ac5108cc1de820649e0489b7bf10115a45aaf1a72b8  /tmp/payload/roomdeck-music-source.zip" | sha256sum -c -
           echo "3b8178c429fac443dbb649703819ad42430d6b8b7cf12d4de569ab1db50a3e36  /tmp/release-assets/RoomDeck-Music-1.0.0.apk" | sha256sum -c -
           echo "4307ee2e15b0bb38a3510028b110b8f32a1333afc1f0aacab139c43b7f4eb123  /tmp/release-assets/RoomDeck-Music-TV-1.0.0.wgt" | sha256sum -c -
