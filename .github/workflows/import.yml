@@ -20,9 +20,15 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           UA="Mozilla/5.0 (X11; Linux x86_64)"
-          curl -fsSL --retry 3 -A "$UA" -o src.zip "https://tmpfiles.org/dl/1798144913.b08273e81e881e0b/w4A0PQLwzuil/roomdeck-music-source-1.2.0.zip"
-          curl -fsSL --retry 3 -A "$UA" -o RoomDeck-Music-1.2.0.apk "https://tmpfiles.org/dl/1798144914.69f769234de63faf/w3ACPpL4zMRu/roomdeck-music-1.2.0.apk"
-          curl -fsSL --retry 3 -A "$UA" -o RoomDeck-Music-TV-1.2.0.wgt "https://tmpfiles.org/dl/1798144914.86fe834eb6eac7d3/wFA3P1LRzvFq/roomdeck-music-tv-1.2.0.wgt"
+          fetch() {
+            local pair="$1" out="$2" dl
+            dl=$(curl -fsSL --retry 3 -m 40 -A "$UA" "https://tmpfiles.org/$pair" | grep -oE "https?://tmpfiles\.org/dl/[^\"' <>]+" | head -n 1)
+            test -n "$dl"
+            curl -fsSL --retry 3 -m 180 -A "$UA" -o "$out" "$dl"
+          }
+          fetch "w4A0PQLwzuil/roomdeck-music-source-1.2.0.zip" src.zip
+          fetch "w3ACPpL4zMRu/roomdeck-music-1.2.0.apk" RoomDeck-Music-1.2.0.apk
+          fetch "wFA3P1LRzvFq/roomdeck-music-tv-1.2.0.wgt" RoomDeck-Music-TV-1.2.0.wgt
           printf '%s  %s\n' \
             'bacf0db5ed8eafa6b310fa2e58080299af2b9416ea37c5831363ca16be796688' 'src.zip' \
             '4db999781f452d450c1b490fad84233534fd5718dfae0bd5301024c1772a05e2' 'RoomDeck-Music-1.2.0.apk' \
