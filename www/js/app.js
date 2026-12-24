@@ -1,0 +1,1446 @@
+/* RoomDeck Music – shared app (Android phone + Samsung TV). ES5 for old Tizen WebKit. */
+(function () {
+  'use strict';
+  var RD = window.RD;
+  if (!RD) return;
+
+  var TV = !!window.RD_TV;
+  var NTFY = window.RD_NTFY || 'https://ntfy.sh/';
+  var HELPER_PKG = 'nl.madebypatrick.apps2samsung';
+  var HELPER_APK_URL = 'https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var body = document.body;
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function closestEl(el, sel) {
+    while (el && el !== document) {
+      if (el.nodeType === 1 && ((el.matches && el.matches(sel)) || (el.msMatchesSelector && el.msMatchesSelector(sel)) || (el.webkitMatchesSelector && el.webkitMatchesSelector(sel)))) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  /* ---------- icons (inline SVG, no icon font needed) ---------- */
+  var ICONS = {
+    play: '<path d="M8 5.2v13.6L19 12z" fill="currentColor" stroke="none"/>',
+    pause: '<path d="M8 5v14M16 5v14" stroke-width="3.2"/>',
+    prev: '<path d="M19 5.2v13.6L8.5 12z" fill="currentColor" stroke="none"/><path d="M5.5 5v14"/>',
+    next: '<path d="M5 5.2v13.6L15.5 12z" fill="currentColor" stroke="none"/><path d="M18.5 5v14"/>',
+    shuffle: '<path d="M3 7h3.6l10 10H21M17.5 3.5L21 7l-3.5 3.5M3 17h3.6l2.9-2.9M13.6 9.9L16.6 7H21M17.5 14.5L21 17l-3.5 3.5"/>',
+    repeat: '<path d="M4 11V8.5A3.5 3.5 0 017.5 5H20M16.5 1.8L19.8 5l-3.3 3.2M20 13v2.5a3.5 3.5 0 01-3.5 3.5H4M7.5 22.2L4.2 19l3.3-3.2"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    down: '<path d="M5 9l7 7 7-7"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    queue: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    tv: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8 20.5h8M12 16.5v4"/>',
+    search: '<circle cx="11" cy="11" r="6.6"/><path d="M20 20l-3.7-3.7"/>',
+    note: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.6" fill="currentColor" stroke="none"/><circle cx="16.5" cy="16" r="2.6" fill="currentColor" stroke="none"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.5h9.2L17.5 7M10 11v5M14 11v5"/>',
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M11 18.5h2"/>'
+  };
+  function icon(name) {
+    return '<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg></span>';
+  }
+  function setIcon(node, name) {
+    if (!node) return;
+    node.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  function paintIcons(root) {
+    var nodes = (root || document).querySelectorAll('.ico[data-icon]');
+    for (var i = 0; i < nodes.length; i++) {
+      setIcon(nodes[i], nodes[i].getAttribute('data-icon'));
+      nodes[i].removeAttribute('data-icon');
+    }
+  }
+
+  /* ---------- storage ---------- */
+  var LS = {
+    get: function (k, d) {
+      try { var v = localStorage.getItem('rdm.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; }
+    },
+    set: function (k, v) { try { localStorage.setItem('rdm.' + k, JSON.stringify(v)); } catch (e) { /* full */ } },
+    del: function (k) { try { localStorage.removeItem('rdm.' + k); } catch (e) { /* ignore */ } }
+  };
+
+  /* ---------- design settings ---------- */
+  var DESIGN_DEFAULT = { bg: 'aurora', accent: 'mint', glass: 'medium', radius: 'soft', font: 'm', cover: 'l', motion: 'on', clock: 'on' };
+  var DESIGN = [
+    { key: 'bg', label: 'Hintergrund', opts: [['aurora', 'Aurora'], ['midnight', 'Mitternacht'], ['rose', 'Rosé'], ['ocean', 'Ozean'], ['ember', 'Glut'], ['graphite', 'Graphit']], swatch: 'bg' },
+    { key: 'accent', label: 'Akzentfarbe', opts: [['mint', 'Mint'], ['blue', 'Blau'], ['pink', 'Rosa'], ['amber', 'Bernstein'], ['violet', 'Violett'], ['red', 'Koralle']], swatch: 'acc' },
+    { key: 'glass', label: 'Glas-Stärke', opts: [['light', 'Zart'], ['medium', 'Mittel'], ['strong', 'Kräftig']] },
+    { key: 'radius', label: 'Ecken', opts: [['soft', 'Weich'], ['round', 'Rund'], ['sharp', 'Kantig']] },
+    { key: 'font', label: 'Schriftgröße', opts: [['s', 'Klein'], ['m', 'Normal'], ['l', 'Groß']] },
+    { key: 'cover', label: 'Cover-Größe im Player', opts: [['m', 'Kompakt'], ['l', 'Groß']] },
+    { key: 'motion', label: 'Bewegung', opts: [['on', 'An'], ['off', 'Aus']] },
+    { key: 'clock', label: 'Uhr auf dem Startbildschirm', opts: [['on', 'An'], ['off', 'Aus']] }
+  ];
+  var settings = {};
+  (function loadSettings() {
+    var saved = LS.get('settings', null) || {};
+    for (var k in DESIGN_DEFAULT) if (Object.prototype.hasOwnProperty.call(DESIGN_DEFAULT, k)) settings[k] = saved[k] || DESIGN_DEFAULT[k];
+  })();
+  var DESIGN_PREFIX = { bg: 'bg', accent: 'acc', glass: 'gl', radius: 'rad', font: 'fs', cover: 'cv', motion: 'mot', clock: 'clk' };
+  function applySettings() {
+    var cls = [];
+    for (var k in DESIGN_PREFIX) if (Object.prototype.hasOwnProperty.call(DESIGN_PREFIX, k)) cls.push(DESIGN_PREFIX[k] + '-' + settings[k]);
+    body.className = cls.join(' ') + (TV ? ' tv' : '');
+    if (window.AndroidMusic && typeof window.AndroidMusic.setTheme === 'function') {
+      try { window.AndroidMusic.setTheme(settings.bg); } catch (e) { /* ignore */ }
+    }
+  }
+
+  /* ---------- state ---------- */
+  var state = {
+    tab: 'home', screen: 'home', layer: null, queueFromPlayer: false, playLayer: false,
+    base: '', key: '',
+    boot: null, bootTs: LS.get('bootTs', 0),
+    cache: {},
+    home: { loading: false, error: '', data: null },
+    explore: { tab: 'charts', loading: false, error: '', data: null },
+    search: { q: '', loading: false, error: '', shelves: null },
+    collection: { item: null, loading: false, error: '', data: null, shelves: null, fromTab: 'home' },
+    library: {},
+    queue: [], index: -1, playing: false, resolving: false, shuffle: false, repeat: 'off', err: '', token: 0,
+    shuffleHist: [], seeking: false, res: null,
+    history: LS.get('history', []) || [],
+    searchTimer: null
+  };
+  state.boot = LS.get('boot', null);
+  var F = { el: null };
+
+  function nativeBridge() { return window.AndroidMusic || null; }
+  function readInfo() {
+    var M = nativeBridge();
+    if (!M || typeof M.info !== 'function') return null;
+    try { return JSON.parse(M.info()); } catch (e) { return null; }
+  }
+
+  /* ---------- toast ---------- */
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast on';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3200);
+  }
+
+  /* ---------- native bridge callbacks ---------- */
+  var cbs = {};
+  var cbSeq = 1;
+  function callNative(method, args, cb) {
+    var M = nativeBridge();
+    if (!M || typeof M[method] !== 'function') { if (cb) cb({ ok: false, error: 'Nur in der Handy-App verfügbar' }); return false; }
+    var id = cbSeq++;
+    cbs[id] = cb || function () {};
+    try {
+      var callArgs = args.slice();
+      callArgs.push(id);
+      M[method].apply(M, callArgs);
+    } catch (e) {
+      delete cbs[id];
+      if (cb) cb({ ok: false, error: 'Aufruf fehlgeschlagen' });
+      return false;
+    }
+    return true;
+  }
+  window.__rdNative = function (id, jsonStr) {
+    var f = cbs[id];
+    delete cbs[id];
+    if (!f) return;
+    var res;
+    try { res = JSON.parse(jsonStr); } catch (e) { res = { ok: false, error: 'Ungültige Antwort' }; }
+    f(res || {});
+  };
+
+  /* ---------- network layer (native bridge on phone, /proxy on TV) ---------- */
+  function proxyRequest(req, cb) {
+    var method = req.method || 'POST';
+    var headers = req.headers || {};
+    var bodyStr = (req.body === undefined || req.body === null) ? '' : (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    var M = nativeBridge();
+    if (M && typeof M.http === 'function') {
+      callNative('http', [method, req.url, JSON.stringify(headers), bodyStr], function (res) {
+        handleProxyResult(res, cb);
+      });
+      return;
+    }
+    if (TV && !state.base) { cb({ status: 0, error: 'Nicht mit dem Handy verbunden' }); return; }
+    var xhr = new XMLHttpRequest();
+    var url = TV ? (state.base + '/proxy?k=' + encodeURIComponent(state.key)) : (window.__RD_PROXY || '/proxy');
+    try { xhr.open('POST', url, true); } catch (e) { cb({ status: 0, error: 'Ungültige Adresse' }); return; }
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.timeout = 30000;
+    var done = false;
+    function finish(res) { if (done) return; done = true; cb(res); }
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        var o;
+        try { o = JSON.parse(xhr.responseText); } catch (e) { finish({ status: 0, error: 'Ungültige Antwort vom Handy' }); return; }
+        handleProxyResult(o, finish);
+      } else {
+        finish({ status: xhr.status, error: TV ? ('Kein Kontakt zum Handy (HTTP ' + xhr.status + ')') : ('Proxy-Fehler HTTP ' + xhr.status) });
+      }
+    };
+    xhr.ontimeout = function () { finish({ status: 0, error: 'Zeitüberschreitung – Handy und TV im gleichen WLAN?' }); };
+    xhr.onerror = function () { finish({ status: 0, error: TV ? 'Kein Kontakt zum Handy – gleiches WLAN?' : 'Netzwerkfehler' }); };
+    try {
+      xhr.send(JSON.stringify({ url: req.url, method: method, headers: headers, body: bodyStr }));
+    } catch (e2) {
+      finish({ status: 0, error: 'Netzwerkfehler' });
+    }
+  }
+  function handleProxyResult(res, cb) {
+    if (!res) { cb({ status: 0, error: 'Leere Antwort' }); return; }
+    if (res.error && !res.status) { cb({ status: 0, error: res.error }); return; }
+    var st = res.status || 0;
+    if (st < 200 || st >= 300) {
+      var why = res.error || '';
+      if (!why) {
+        try { var j = JSON.parse(res.body); why = (j.error && (j.error.message || j.error.status)) || ''; } catch (e) { why = ''; }
+      }
+      cb({ status: st, error: why || ('YouTube antwortet mit Status ' + st) });
+      return;
+    }
+    var text = res.body || '';
+    if (typeof text !== 'string') { cb({ status: st, body: text }); return; }
+    var trimmed = text.replace(/^\s+/, '');
+    if (trimmed.charAt(0) === '<') { cb({ status: st, html: text }); return; }
+    try { cb({ status: st, body: JSON.parse(text) }); } catch (e2) { cb({ status: st, error: 'Antwort konnte nicht gelesen werden' }); }
+  }
+
+  function ensureBoot(cb) {
+    if (state.boot && state.boot.ver && state.bootTs && (Date.now() - state.bootTs) < 6 * 3600 * 1000) { cb(null, state.boot); return; }
+    var cached = state.boot || RD.FALLBACK_BOOT;
+    proxyRequest({ url: 'https://music.youtube.com/', method: 'GET', headers: { 'User-Agent': RD.WEB_UA, 'Accept': 'text/html' } }, function (res) {
+      if (res.html) {
+        var b = RD.parseBoot(res.html);
+        state.boot = b; state.bootTs = Date.now();
+        LS.set('boot', b); LS.set('bootTs', state.bootTs);
+        cb(null, b);
+        return;
+      }
+      state.boot = cached;
+      cb(null, cached);
+    });
+  }
+
+  function loadBrowse(browseId, force, cb) {
+    if (!force && state.cache[browseId]) { cb(null, state.cache[browseId]); return; }
+    ensureBoot(function (e, boot) {
+      proxyRequest(RD.browseRequest(boot, browseId), function (res) {
+        if (res.error) { cb(res.error, null); return; }
+        var json = res.body;
+        var isFeed = browseId === RD.HOME_ID || browseId === RD.EXPLORE.charts || browseId === RD.EXPLORE.newrel || browseId === RD.EXPLORE.moods;
+        var data = { shelves: RD.parseShelves(json), collection: isFeed ? null : RD.parseCollection(json), ts: Date.now() };
+        state.cache[browseId] = data;
+        cb(null, data);
+      });
+    });
+  }
+
+  /* ---------- stream URL ---------- */
+  function streamUrl(res) {
+    var base = TV ? state.base : '';
+    return base + '/stream?k=' + encodeURIComponent(state.key || '') + '&u=' + encodeURIComponent(res.url) + '&ua=' + encodeURIComponent(res.ua || '');
+  }
+  function resolveStream(videoId, cb) {
+    var clients = RD.PLAYER_CLIENTS;
+    var i = 0;
+    var lastErr = '';
+    function next() {
+      if (i >= clients.length) { cb(lastErr || 'Kein Stream gefunden'); return; }
+      var c = clients[i++];
+      proxyRequest(RD.playerRequest(c, videoId), function (res) {
+        if (res.error) { lastErr = res.error; next(); return; }
+        var pick = RD.pickAudio(res.body);
+        if (pick.error) { lastErr = pick.error; next(); return; }
+        cb(null, { url: pick.url, ua: c.ua, mime: pick.mime });
+      });
+    }
+    next();
+  }
+
+  /* ---------- player ---------- */
+  var audio = $('audio');
+
+  function currentItem() { return (state.index >= 0 && state.index < state.queue.length) ? state.queue[state.index] : null; }
+
+  function saveHistory(item) {
+    var h = state.history;
+    for (var i = h.length - 1; i >= 0; i--) if (h[i].videoId === item.videoId) h.splice(i, 1);
+    h.unshift({ kind: 'song', id: item.videoId, videoId: item.videoId, title: item.title, sub: item.sub, thumb: item.thumb, at: Date.now() });
+    if (h.length > 40) h.length = 40;
+    state.history = h;
+    LS.set('history', h);
+  }
+
+  function playFrom(list, idx) {
+    var songs = [];
+    var i;
+    for (i = 0; i < list.length; i++) if (list[i] && list[i].kind === 'song' && list[i].videoId) songs.push(list[i]);
+    if (!songs.length) return;
+    var target = list[idx];
+    var start = 0;
+    if (target && target.videoId) {
+      for (i = 0; i < songs.length; i++) if (songs[i].videoId === target.videoId) { start = i; break; }
+    }
+    state.queue = songs; state.index = start; state.shuffleHist = [];
+    openLayer('player');
+    loadCurrent();
+  }
+
+  function jumpTo(i) {
+    if (i < 0 || i >= state.queue.length) return;
+    state.index = i;
+    loadCurrent();
+  }
+
+  function loadCurrent() {
+    var item = currentItem();
+    if (!item) return;
+    var token = ++state.token;
+    state.resolving = true; state.err = ''; state.res = null;
+    try { audio.pause(); } catch (e) { /* ignore */ }
+    try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
+    saveHistory(item);
+    updatePlayerUI(); updateMini();
+    if (state.layer === 'queue') renderQueue();
+    resolveStream(item.videoId, function (err, res) {
+      if (token !== state.token) return;
+      state.resolving = false;
+      if (err) {
+        state.err = 'Nicht abspielbar: ' + err;
+        state.playing = false;
+        updatePlayerUI(); updateMini();
+        return;
+      }
+      state.res = res;
+      audio.src = streamUrl(res);
+      try { audio.load(); } catch (e3) { /* ignore */ }
+      var p = null;
+      try { p = audio.play(); } catch (e4) { p = null; }
+      if (p && typeof p['catch'] === 'function') {
+        p['catch'](function (pe) {
+          if (token !== state.token) return;
+          state.playing = false;
+          state.err = 'Ton startet nicht (' + ((pe && pe.name) || 'blockiert') + '). Tippe auf Abspielen.';
+          updatePlayerUI(); updateMini();
+        });
+      }
+    });
+  }
+
+  function togglePlay() {
+    var item = currentItem();
+    if (!item) { toast('Noch kein Titel ausgewählt'); return; }
+    if (state.resolving) return;
+    if (!audio.src) { loadCurrent(); return; }
+    if (audio.paused) {
+      state.err = '';
+      var p = null;
+      try { p = audio.play(); } catch (e) { p = null; }
+      if (p && typeof p['catch'] === 'function') {
+        var token = state.token;
+        p['catch'](function (pe) {
+          if (token !== state.token) return;
+          state.playing = false;
+          state.err = 'Ton startet nicht (' + ((pe && pe.name) || 'blockiert') + ').';
+          updatePlayerUI(); updateMini();
+        });
+      }
+    } else {
+      audio.pause();
+    }
+  }
+
+  function pickShuffleIndex() {
+    var n = state.queue.length;
+    if (n <= 1) return state.index;
+    var r = state.index;
+    var guard = 0;
+    while (r === state.index && guard++ < 20) r = Math.floor(Math.random() * n);
+    return r;
+  }
+
+  function nextTrack(auto) {
+    if (!state.queue.length) return;
+    if (auto && state.repeat === 'one') {
+      try { audio.currentTime = 0; audio.play(); } catch (e) { /* ignore */ }
+      return;
+    }
+    if (state.shuffle) {
+      state.shuffleHist.push(state.index);
+      if (state.shuffleHist.length > 100) state.shuffleHist.shift();
+      jumpTo(pickShuffleIndex());
+      return;
+    }
+    var i = state.index + 1;
+    if (i >= state.queue.length) {
+      if (auto && state.repeat !== 'all') {
+        state.playing = false;
+        try { audio.pause(); } catch (e2) { /* ignore */ }
+        updatePlayerUI(); updateMini();
+        return;
+      }
+      i = 0;
+    }
+    jumpTo(i);
+  }
+
+  function prevTrack() {
+    if (!state.queue.length) return;
+    try { if (audio.currentTime > 4 && !state.resolving) { audio.currentTime = 0; return; } } catch (e) { /* ignore */ }
+    if (state.shuffle) {
+      if (state.shuffleHist.length) { jumpTo(state.shuffleHist.pop()); return; }
+      jumpTo(pickShuffleIndex());
+      return;
+    }
+    var i = state.index - 1;
+    if (i < 0) i = state.queue.length - 1;
+    jumpTo(i);
+  }
+
+  function toggleRepeat() {
+    state.repeat = state.repeat === 'off' ? 'all' : (state.repeat === 'all' ? 'one' : 'off');
+    updatePlayerUI();
+    toast(state.repeat === 'off' ? 'Wiederholen: Aus' : (state.repeat === 'all' ? 'Wiederholen: Alle' : 'Wiederholen: Ein Titel'));
+  }
+  function toggleShuffle() {
+    state.shuffle = !state.shuffle;
+    state.shuffleHist = [];
+    updatePlayerUI();
+    toast(state.shuffle ? 'Zufallswiedergabe: An' : 'Zufallswiedergabe: Aus');
+  }
+
+  function thumbHtml(item) {
+    if (item && item.thumb) return '<img src="' + esc(item.thumb) + '" alt="" loading="lazy">';
+    return '<span class="ph">' + icon('note') + '</span>';
+  }
+
+  function updateMini() {
+    var item = currentItem();
+    var mini = $('mini');
+    if (!item) {
+      $('mini-title').textContent = 'Nichts läuft';
+      $('mini-sub').textContent = 'Wähle einen Titel aus';
+      $('mini-art').removeAttribute('src');
+      mini.className = 'mini';
+      setIcon($('mini-play-ico'), 'play');
+      return;
+    }
+    $('mini-title').textContent = item.title;
+    $('mini-sub').textContent = state.resolving ? 'Wird geladen …' : (state.err ? 'Nicht abspielbar' : (item.sub || ''));
+    var ma = $('mini-art');
+    if (item.thumb) { if (ma.getAttribute('src') !== item.thumb) ma.src = item.thumb; } else ma.removeAttribute('src');
+    mini.className = 'mini' + (state.playing ? ' playing' : '');
+    setIcon($('mini-play-ico'), state.playing ? 'pause' : 'play');
+  }
+
+  function updatePlayerUI() {
+    var item = currentItem();
+    var hint = '';
+    if (item) {
+      $('pl-title').textContent = item.title;
+      $('pl-sub').textContent = item.sub || '';
+      var art = $('pl-art');
+      if (item.thumb) { if (art.getAttribute('src') !== item.thumb) art.src = item.thumb; } else art.removeAttribute('src');
+      var bg = $('pl-bg');
+      bg.style.backgroundImage = item.thumb ? 'url("' + item.thumb.replace(/"/g, '%22') + '")' : 'none';
+      if (state.resolving) hint = 'Stream wird geladen …';
+      else if (state.err) hint = state.err;
+      else if (state.shuffle) hint = '';
+    } else {
+      $('pl-title').textContent = '–';
+      $('pl-sub').textContent = '';
+    }
+    $('pl-hint').textContent = hint;
+    setIcon($('pl-play-ico'), state.playing ? 'pause' : 'play');
+    $('pl-shuffle').className = 'cbtn small foc' + (state.shuffle ? ' on' : '');
+    $('pl-repeat').className = 'cbtn small foc' + (state.repeat !== 'off' ? ' on' : '');
+    $('pl-repeat-tag').textContent = state.repeat === 'one' ? '1' : '';
+    document.title = (item ? (state.playing ? '▶ ' : '') + item.title + ' · ' : '') + 'RoomDeck Music';
+  }
+
+  function updateProgress() {
+    var dur = audio.duration;
+    if (!isFinite(dur) || dur <= 0) { $('pl-dur').textContent = '0:00'; return; }
+    if (!state.seeking) {
+      var pos = Math.max(0, Math.min(1, audio.currentTime / dur));
+      var seek = $('pl-seek');
+      seek.value = Math.round(pos * 1000);
+      seek.style.setProperty ? seek.style.setProperty('--p', (pos * 100) + '%') : seek.setAttribute('style', '--p:' + (pos * 100) + '%');
+      $('pl-cur').textContent = RD.fmtTime(audio.currentTime);
+      $('pl-dur').textContent = RD.fmtTime(dur);
+    }
+  }
+
+  /* ---------- rendering helpers ---------- */
+  function cardHtml(item, shelfIdx, idx) {
+    var kindLabel = item.kind === 'album' ? 'Album' : (item.kind === 'playlist' ? 'Playlist' : (item.kind === 'artist' ? 'Künstler' : (item.kind === 'podcast' ? 'Podcast' : '')));
+    return '<button type="button" class="card foc" data-act="item" data-sh="' + shelfIdx + '" data-it="' + idx + '">' +
+      '<span class="card-art">' + thumbHtml(item) + (kindLabel ? '<span class="card-kind">' + kindLabel + '</span>' : '') + '</span>' +
+      '<span class="card-title">' + esc(item.title) + '</span>' +
+      '<span class="card-sub">' + esc(item.sub || '') + '</span></button>';
+  }
+
+  function rowHtml(item, shelfIdx, idx, opts) {
+    opts = opts || {};
+    var num = opts.num ? '<span class="row-num">' + (idx + 1) + '</span>' : '';
+    return '<button type="button" class="row foc" data-act="item" data-sh="' + shelfIdx + '" data-it="' + idx + '">' +
+      num +
+      '<span class="row-art">' + thumbHtml(item) + '</span>' +
+      '<span class="row-meta"><span class="row-title">' + esc(item.title) + '</span><span class="row-sub">' + esc(item.sub || '') + '</span></span>' +
+      '<span class="row-play">' + icon('play') + '</span></button>';
+  }
+
+  function shelvesHtml(shelves, defaultTitle) {
+    var html = '';
+    for (var s = 0; s < shelves.length; s++) {
+      var shelf = shelves[s];
+      var title = shelf.title || (shelf.layout === 'rows' && shelf.items.length && shelf.items[0].kind === 'song' ? (defaultTitle || '') : '');
+      html += '<div class="shelf">';
+      if (title) html += '<div class="shelf-head"><div class="shelf-title">' + esc(title) + '</div></div>';
+      if (shelf.layout === 'rows') {
+        html += '<div class="rows">';
+        for (var r = 0; r < shelf.items.length; r++) html += rowHtml(shelf.items[r], s, r, {});
+        html += '</div>';
+      } else {
+        html += '<div class="shelf-row">';
+        for (var c = 0; c < shelf.items.length; c++) html += cardHtml(shelf.items[c], s, c);
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+    return html;
+  }
+
+  function skeletonHtml() {
+    var html = '';
+    for (var s = 0; s < 3; s++) {
+      html += '<div class="skel-row">';
+      for (var i = 0; i < 4; i++) html += '<div class="skel"><div class="skel-art"></div><div class="skel-line"></div><div class="skel-line s"></div></div>';
+      html += '</div>';
+    }
+    return html;
+  }
+
+  function greeting() {
+    var h = new Date().getHours();
+    if (h < 5) return 'Gute Nacht';
+    if (h < 11) return 'Guten Morgen';
+    if (h < 14) return 'Hallo';
+    if (h < 18) return 'Schönen Nachmittag';
+    if (h < 23) return 'Guten Abend';
+    return 'Gute Nacht';
+  }
+  function clockHtml() {
+    var d = new Date();
+    var hh = d.getHours(), mm = d.getMinutes();
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+  function heroHtml(title, sub) {
+    return '<div class="hero">' +
+      '<div class="hero-hi">' + esc(title || (greeting() + '.')) + '</div>' +
+      (sub ? '<div class="hero-date">' + esc(sub) + '</div>' : '') +
+      (title ? '' : '<div class="hero-clock">' + clockHtml() + '</div>') +
+      '</div>';
+  }
+  function stateHtml(msg, act) {
+    return '<div class="state">' + msg + (act ? '<div style="margin-top:16px"><button type="button" class="pillbtn accent foc" data-act="' + act + '">Erneut versuchen</button></div>' : '') + '</div>';
+  }
+
+  /* ---------- home ---------- */
+  function renderHome() {
+    var el = $('scr-home');
+    var h = heroHtml('', 'YouTube Music · ohne Werbung, ohne Anmeldung');
+    if (state.home.loading && !state.home.data) { el.innerHTML = h + skeletonHtml(); return; }
+    if (state.home.error && !state.home.data) { el.innerHTML = h + stateHtml('Startseite konnte nicht geladen werden.<br>' + esc(state.home.error), 'retry-home'); return; }
+    if (!state.home.data || !state.home.data.shelves.length) { el.innerHTML = h + stateHtml('<b>Keine Empfehlungen gefunden.</b><br>Nutze die Suche oder „Entdecken“.'); return; }
+    el.innerHTML = h + shelvesHtml(state.home.data.shelves, '');
+  }
+  function loadHome(force) {
+    state.home.loading = true; state.home.error = '';
+    renderHome();
+    loadBrowse(RD.HOME_ID, force, function (err, data) {
+      state.home.loading = false;
+      if (err) state.home.error = err; else state.home.data = { shelves: data.shelves };
+      if (state.screen === 'home') { renderHome(); if (TV) tvFocusScreen(); }
+    });
+  }
+
+  /* ---------- explore ---------- */
+  var EXPLORE_TABS = [['charts', 'Charts'], ['newrel', 'Neuerscheinungen'], ['moods', 'Stimmungen & Genres']];
+  function renderExplore() {
+    var el = $('scr-explore');
+    var ex = state.explore;
+    var seg = '<div class="seg">';
+    for (var i = 0; i < EXPLORE_TABS.length; i++) {
+      seg += '<button type="button" class="segbtn foc' + (ex.tab === EXPLORE_TABS[i][0] ? ' on' : '') + '" data-act="explore-tab" data-val="' + EXPLORE_TABS[i][0] + '">' + EXPLORE_TABS[i][1] + '</button>';
+    }
+    seg += '</div>';
+    var head = '<div class="hero hero-small"><div class="hero-hi">Entdecken</div>' + seg + '</div>';
+    var bodyHtml = '';
+    if (ex.loading) bodyHtml = skeletonHtml();
+    else if (ex.error) bodyHtml = stateHtml('Konnte nicht geladen werden.<br>' + esc(ex.error), 'retry-explore');
+    else if (ex.data && ex.data.shelves.length) bodyHtml = shelvesHtml(ex.data.shelves, 'Titel');
+    else bodyHtml = stateHtml('Hier gibt es gerade nichts anzuzeigen.');
+    el.innerHTML = head + bodyHtml;
+  }
+  function loadExplore(tab, force) {
+    state.explore.tab = tab; state.explore.loading = true; state.explore.error = ''; state.explore.data = null;
+    renderExplore();
+    loadBrowse(RD.EXPLORE[tab], force, function (err, data) {
+      if (state.explore.tab !== tab) return;
+      state.explore.loading = false;
+      if (err) state.explore.error = err; else { state.explore.data = { shelves: data.shelves }; state.explore.loadedFor = tab; }
+      if (state.screen === 'explore') { renderExplore(); if (TV) tvFocusScreen(); }
+    });
+  }
+
+  /* ---------- search ---------- */
+  function doSearch(q) {
+    q = String(q || '').replace(/^\s+|\s+$/g, '');
+    if (!q) return;
+    state.search.q = q; state.search.loading = true; state.search.error = ''; state.search.shelves = null;
+    renderSearchResults();
+    var token = (state.search.seq = (state.search.seq || 0) + 1);
+    ensureBoot(function (e, boot) {
+      proxyRequest(RD.searchRequest(boot, q), function (res) {
+        if (token !== state.search.seq) return;
+        state.search.loading = false;
+        if (res.error) state.search.error = res.error;
+        else state.search.shelves = RD.parseShelves(res.body);
+        renderSearchResults();
+        if (TV) { var r = $('search-results'); tvFocusFirst(r); }
+      });
+    });
+  }
+  function renderSearchResults() {
+    var el = $('search-results');
+    if (!el) return;
+    var s = state.search;
+    if (s.loading) { el.innerHTML = skeletonHtml(); return; }
+    if (s.error) { el.innerHTML = stateHtml('Suche fehlgeschlagen.<br>' + esc(s.error), 'retry-search'); return; }
+    if (!s.shelves) { el.innerHTML = '<div class="state">Suche nach Titeln, Künstlern, Alben oder Playlists.<br>Die Treffer kommen direkt aus YouTube Music.</div>'; return; }
+    if (!s.shelves.length) { el.innerHTML = '<div class="state">Keine Treffer für <b>' + esc(s.q) + '</b>.</div>'; return; }
+    el.innerHTML = shelvesHtml(s.shelves, 'Titel');
+  }
+
+  /* ---------- library ---------- */
+  function renderLibrary() {
+    var el = $('scr-library');
+    var h = '<div class="hero"><div class="hero-hi">Mediathek</div><div class="hero-date">' + state.history.length + ' zuletzt gehörte Titel</div></div>';
+    var html = '';
+    html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">Zuletzt gehört</div></div>';
+    if (!state.history.length) {
+      html += '<div class="state">Noch nichts gehört. Starte einen Titel – er erscheint hier.</div>';
+    } else {
+      html += '<div class="rows">';
+      for (var i = 0; i < state.history.length; i++) html += rowHtml(state.history[i], 'h', i, {});
+      html += '</div>';
+    }
+    html += '</div>';
+    html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">Anpassen</div></div><div class="lib-cards">' +
+      '<button type="button" class="lib-card foc" data-act="design"><span class="lib-ico">' + icon('gear') + '</span><span><b>Design</b><br><small>Hintergrund, Farbe, Glas, Ecken, Schrift, Bewegung</small></span></button>' +
+      (TV ? '' : '<button type="button" class="lib-card foc" data-act="tv"><span class="lib-ico">' + icon('tv') + '</span><span><b>Fernseher</b><br><small>TV koppeln und TV-App installieren</small></span></button>') +
+      '</div></div>';
+    el.innerHTML = h + html;
+  }
+
+  /* ---------- collection ---------- */
+  function kindName(it) {
+    if (it.kind === 'album') return 'Album';
+    if (it.kind === 'playlist') return 'Playlist';
+    if (it.kind === 'artist') return 'Künstler';
+    if (it.kind === 'podcast') return 'Podcast';
+    return 'Sammlung';
+  }
+  function renderCollection() {
+    var el = $('scr-collection');
+    var c = state.collection;
+    var it = c.item;
+    if (!it) { el.innerHTML = ''; return; }
+    var title = (c.data && c.data.title) || it.title;
+    var sub = (c.data && c.data.sub) || it.sub || '';
+    var sub2 = (c.data && c.data.sub2) || '';
+    var thumb = (c.data && c.data.thumb) || it.thumb;
+    var html = '<div class="col-head">' +
+      '<button type="button" class="col-art foc" data-act="col-back" aria-label="Zurück">' + (thumb ? '<img src="' + esc(thumb) + '" alt="">' : '<span class="ph">' + icon('note') + '</span>') + '</button>' +
+      '<div class="col-meta"><div class="col-kind">' + esc(kindName(it)) + '</div><div class="col-title">' + esc(title) + '</div>' +
+      '<div class="col-sub">' + esc(sub + (sub && sub2 ? ' · ' : '') + sub2) + '</div></div></div>';
+    html += '<div class="col-actions">';
+    var canPlay = (c.data && c.data.items && c.data.items.length) || (c.shelves && c.shelves.length);
+    html += '<button type="button" class="pillbtn accent foc" data-act="col-play">' + icon('play') + 'Abspielen</button>';
+    html += '<button type="button" class="pillbtn foc" data-act="col-shuffle">' + icon('shuffle') + 'Zufall</button>';
+    html += '<button type="button" class="pillbtn dim col-back foc" data-act="col-back">' + icon('back') + 'Zurück</button>';
+    html += '</div>';
+    if (c.loading) { html += skeletonHtml(); }
+    else if (c.error) { html += stateHtml('Sammlung konnte nicht geladen werden.<br>' + esc(c.error), 'retry-collection'); }
+    else {
+      var tracks = (c.data && c.data.items) || [];
+      var shelves = c.shelves || [];
+      if (shelves.length) html += shelvesHtml(shelves, 'Titel');
+      if (tracks.length) {
+        html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">' + (it.kind === 'artist' ? 'Titel' : 'Titel') + '</div><div class="shelf-more">' + tracks.length + ' Titel</div></div><div class="rows">';
+        for (var i = 0; i < tracks.length; i++) html += rowHtml(tracks[i], 'c', i, { num: true });
+        html += '</div></div>';
+      }
+      if (!canPlay) html += stateHtml('Keine abspielbaren Titel gefunden.');
+    }
+    el.innerHTML = html;
+  }
+  function openCollection(item) {
+    if (!item || !item.browseId) return;
+    var from = state.screen;
+    state.collection = { item: item, loading: true, error: '', data: null, shelves: null, fromTab: from === 'collection' ? state.collection.fromTab : state.tab };
+    state.screen = 'collection';
+    showScreens(); scrollTop();
+    renderCollection();
+    if (TV) tvFocusScreen();
+    loadBrowse(item.browseId, false, function (err, data) {
+      var c = state.collection;
+      if (!c.item || c.item.browseId !== item.browseId) return;
+      c.loading = false;
+      if (err) c.error = err;
+      else {
+        if (item.kind === 'artist') {
+          c.shelves = data.shelves && data.shelves.length ? data.shelves : null;
+          c.data = data.collection;
+        } else {
+          c.data = data.collection;
+        }
+      }
+      if (state.screen === 'collection') { renderCollection(); if (TV) tvFocusScreen(); }
+    });
+  }
+  function collectionSongs() {
+    var c = state.collection;
+    var songs = [];
+    if (c.data && c.data.items) songs = c.data.items.slice();
+    if (!songs.length && c.shelves) {
+      for (var s = 0; s < c.shelves.length; s++) {
+        var items = c.shelves[s].items;
+        for (var i = 0; i < items.length; i++) if (items[i].kind === 'song' && items[i].videoId) songs.push(items[i]);
+      }
+    }
+    return songs;
+  }
+
+  /* ---------- queue ---------- */
+  function renderQueue() {
+    var el = $('queue-body');
+    $('queue-sub').textContent = state.queue.length ? (state.queue.length + ' Titel · ' + (state.shuffle ? 'Zufall an' : 'Reihenfolge')) : '';
+    if (!state.queue.length) { el.innerHTML = '<div class="state">Die Warteschlange ist leer.</div>'; return; }
+    var html = '';
+    for (var i = 0; i < state.queue.length; i++) {
+      var it = state.queue[i];
+      html += '<div class="row foc q-item' + (i === state.index ? ' now' : '') + '" data-act="q-jump" data-it="' + i + '" role="button">' +
+        '<span class="row-num">' + (i === state.index && state.playing ? icon('play') : (i + 1)) + '</span>' +
+        '<span class="row-art">' + thumbHtml(it) + '</span>' +
+        '<span class="row-meta"><span class="row-title">' + esc(it.title) + '</span><span class="row-sub">' + esc(it.sub || '') + '</span></span>' +
+        '<button type="button" class="q-act foc" data-act="q-remove" data-it="' + i + '" aria-label="Aus Warteschlange entfernen">' + icon('close') + '</button>' +
+        '</div>';
+    }
+    el.innerHTML = html;
+  }
+  function queueRemove(i) {
+    if (i < 0 || i >= state.queue.length) return;
+    state.queue.splice(i, 1);
+    if (!state.queue.length) {
+      state.index = -1; state.token++;
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) { /* ignore */ }
+      state.playing = false; state.resolving = false;
+      updateMini(); updatePlayerUI(); renderQueue(); closeLayer(); return;
+    }
+    if (i < state.index) { state.index--; }
+    else if (i === state.index) { if (state.index >= state.queue.length) state.index = state.queue.length - 1; loadCurrent(); }
+    renderQueue(); updatePlayerUI();
+  }
+
+  /* ---------- design sheet ---------- */
+  function renderDesign() {
+    var el = $('design-body');
+    var html = '<div class="opt-preview"><div class="opt-preview-art"></div><div class="opt-preview-meta"><div class="opt-preview-title">So sieht dein Design aus</div><div class="opt-preview-sub">' + esc(settings.bg) + ' · ' + esc(settings.accent) + ' · Glas ' + esc(settings.glass) + '</div></div></div>';
+    for (var g = 0; g < DESIGN.length; g++) {
+      var grp = DESIGN[g];
+      html += '<div class="opt-group"><div class="opt-label">' + esc(grp.label) + '</div><div class="chips">';
+      for (var o = 0; o < grp.opts.length; o++) {
+        var val = grp.opts[o][0], lab = grp.opts[o][1];
+        var sw = grp.swatch ? '<span class="swatch sw-' + grp.swatch + '-' + val + '"></span>' : '';
+        html += '<button type="button" class="chip foc' + (settings[grp.key] === val ? ' on' : '') + '" data-act="set-opt" data-group="' + grp.key + '" data-val="' + val + '">' + sw + esc(lab) + '</button>';
+      }
+      html += '</div></div>';
+    }
+    html += '<button type="button" class="pillbtn dim opt-reset foc" data-act="reset-opts">Alles zurücksetzen</button>';
+    el.innerHTML = html;
+  }
+
+  /* ---------- TV sheet (phone only) ---------- */
+  function renderTvSheet() {
+    var el = $('tv-body');
+    var info = readInfo();
+    var html = '';
+    if (!info) {
+      html += '<div class="tv-card"><h3>Nur in der Handy-App</h3><p>TV koppeln und TV-App installieren funktioniert in der installierten RoomDeck-Music-App auf dem Android-Handy. Dort ist der lokale Server eingebaut.</p></div>';
+      el.innerHTML = html;
+      return;
+    }
+    var base = 'http://' + info.ip + ':' + info.port;
+    var wgt = base + '/tv.wgt';
+    html += '<div class="tv-card"><h3>1 · Fernseher koppeln</h3>' +
+      '<p>Öffne auf dem Samsung-TV <b>RoomDeck Music TV</b>. Der Fernseher zeigt einen 6-stelligen Code. Gib ihn hier ein:</p>' +
+      '<div class="tv-code"><input id="tv-code" class="inp foc" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC123"><button type="button" class="btn-accent foc" data-act="tv-connect">Verbinden</button></div>' +
+      '<div class="tv-status" id="tv-status"></div>' +
+      '<p class="mono">Handy-Adresse: ' + esc(base) + '</p></div>';
+    html += '<div class="tv-card"><h3>2 · TV-App auf den Samsung-TV bringen</h3>' +
+      '<div class="tv-step"><span class="tv-num">1</span><span class="tv-steptext">Am TV den <b>Entwicklermodus</b> einschalten: <b>Apps</b> öffnen, auf der Fernbedienung <b>1 · 2 · 3 · 4 · 5</b> drücken (bei älteren Modellen: Apps → Zahnrad → Entwicklermodus), Entwicklermodus auf <b>Ein</b> stellen und den TV neu starten.</span></div>' +
+      '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext"><b>Apps2Samsung</b> auf dem Handy öffnen. Noch nicht installiert? Dann lade den Helfer herunter und installiere ihn.</span></div>' +
+      '<div class="tv-col">' +
+      '<button type="button" class="pillbtn accent foc" data-act="tv-open-helper">' + icon('phone') + (info.helper ? 'Apps2Samsung öffnen' : 'Apps2Samsung herunterladen') + '</button>' +
+      '<button type="button" class="pillbtn foc" data-act="tv-send">' + icon('tv') + 'TV-App an Apps2Samsung senden</button>' +
+      '<button type="button" class="btn-ghost foc" data-act="tv-copy">' + icon('copy') + 'Adresse kopieren</button>' +
+      '</div>' +
+      '<div class="tv-status" id="tv-install-status"></div>' +
+      '<p class="mono">' + esc(wgt) + '</p>' +
+      '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Die App bleibt auf dem Handy geöffnet, solange du die TV-App installierst oder Musik zum TV streamst.</p></div>';
+    el.innerHTML = html;
+  }
+  function tvStatus(msg, err) {
+    var el = $('tv-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'tv-status' + (err ? ' err' : '');
+  }
+  function connectFromInput() {
+    var inp = $('tv-code');
+    if (!inp) return;
+    var code = String(inp.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    inp.value = code;
+    if (code.length !== 6) { tvStatus('Bitte den 6-stelligen Code vom Fernseher eingeben.', true); return; }
+    tvStatus('Verbinde mit dem Fernseher …', false);
+    if (!nativeBridge()) {
+      tvStatus('Verbunden! Der Fernseher lädt jetzt die App. (Testmodus)', false);
+      return;
+    }
+    callNative('connectTv', [code], function (res) {
+      if (res && res.ok) {
+        tvStatus('Verbunden! Der Fernseher zeigt jetzt die Musik. Code: ' + code, false);
+      } else {
+        tvStatus('Hat nicht geklappt: ' + ((res && res.error) || 'Keine Verbindung') + '. Prüfe das WLAN und versuche es noch einmal.', true);
+      }
+    });
+  }
+
+  /* ---------- tv pairing overlay ---------- */
+  var pair = { code: '', since: 0, timer: null, polling: false, active: false };
+  function newPairCode() {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var out = '';
+    for (var i = 0; i < 6; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+    return out;
+  }
+  function startPairing() {
+    pair.code = newPairCode();
+    pair.since = Math.floor(Date.now() / 1000) - 2;
+    pair.active = true;
+    $('pair').className = 'overlay on';
+    renderPair();
+    schedulePairPoll(400);
+  }
+  function stopPairing() {
+    pair.active = false;
+    if (pair.timer) { clearTimeout(pair.timer); pair.timer = null; }
+    $('pair').className = 'overlay';
+  }
+  function renderPair() {
+    var el = $('pair');
+    var code = pair.code;
+    var spaced = code.split('').join('</span><span>');
+    el.innerHTML = '<div class="pair-wrap">' +
+      '<div class="pair-badge">RoomDeck Music TV</div>' +
+      '<div class="pair-h">Mit dem Handy verbinden</div>' +
+      '<div class="pair-code"><span>' + spaced + '</span></div>' +
+      '<div class="pair-wait"><span class="spinner"></span>Warte auf das Handy …</div>' +
+      '<div class="pair-p">Öffne auf dem Handy <b>RoomDeck Music</b>, tippe oben auf <b>TV</b> und gib diesen Code ein. Das Handy schickt die Verbindung dann automatisch an diesen Fernseher.</div>' +
+      '<div class="pair-help"><b>Tipp:</b> Handy und Fernseher müssen im gleichen WLAN sein. Der Fernseher braucht nur einmal gekoppelt zu werden – danach merkt er sich das Handy. Klappt etwas nicht, starte die App auf dem Fernseher neu, dann erscheint ein neuer Code.</div>' +
+      '</div>';
+  }
+  function schedulePairPoll(ms) {
+    if (!pair.active) return;
+    if (pair.timer) clearTimeout(pair.timer);
+    pair.timer = setTimeout(pairPoll, ms);
+  }
+  function pairPoll() {
+    if (!pair.active || pair.polling) return;
+    pair.polling = true;
+    var topic = 'rdm-tv-' + pair.code.toLowerCase();
+    var url = NTFY + topic + '/json?poll=1&since=' + pair.since;
+    var xhr = new XMLHttpRequest();
+    var finished = false;
+    function done(nextMs) {
+      if (finished) return;
+      finished = true;
+      pair.polling = false;
+      if (pair.active) schedulePairPoll(nextMs || 2500);
+    }
+    xhr.open('GET', url, true);
+    xhr.timeout = 12000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status === 200 && xhr.responseText) {
+        var lines = xhr.responseText.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].replace(/^\s+|\s+$/g, '');
+          if (!line) continue;
+          try {
+            var o = JSON.parse(line);
+            if (o && o.event === 'message' && typeof o.message === 'string' && o.message.indexOf('RDMUSIC ') === 0) {
+              if (handlePairMessage(o.message)) { done(999999); return; }
+            }
+          } catch (e) { /* ignore malformed line */ }
+        }
+      }
+      done(2500);
+    };
+    xhr.ontimeout = function () { done(3000); };
+    xhr.onerror = function () { done(4000); };
+    try { xhr.send(); } catch (e2) { done(4000); }
+  }
+  function handlePairMessage(msg) {
+    var parts = msg.split(' ');
+    if (parts.length < 3) return false;
+    var base = parts[1], key = parts[2];
+    if (!/^http:\/\/[0-9A-Za-z.\-]+:\d{2,5}$/.test(base)) return false;
+    if (!/^[A-Za-z0-9_\-]{8,80}$/.test(key)) return false;
+    pingPhone(base, key, function (ok) {
+      if (!ok) return;
+      LS.set('pair', { base: base, key: key });
+      stopPairing();
+      state.base = base; state.key = key;
+      startApp();
+      toast('Mit dem Handy verbunden');
+    });
+    return true;
+  }
+  function pingPhone(base, key, cb) {
+    var xhr = new XMLHttpRequest();
+    var once = false;
+    function fin(ok) { if (once) return; once = true; cb(ok); }
+    try { xhr.open('GET', base + '/ping?k=' + encodeURIComponent(key), true); } catch (e) { fin(false); return; }
+    xhr.timeout = 6000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status === 200 && xhr.responseText) {
+        try { var j = JSON.parse(xhr.responseText); fin(!!(j && j.app === 'RoomDeck Music')); } catch (e2) { fin(false); }
+      } else fin(false);
+    };
+    xhr.ontimeout = function () { fin(false); };
+    xhr.onerror = function () { fin(false); };
+    try { xhr.send(); } catch (e3) { fin(false); }
+  }
+  function checkPaired() {
+    pingPhone(state.base, state.key, function (ok) {
+      if (ok) { startApp(); return; }
+      // Phone unreachable: show status + retry / new pairing
+      var el = $('pair');
+      el.className = 'overlay on';
+      el.innerHTML = '<div class="pair-wrap">' +
+        '<div class="pair-badge">RoomDeck Music TV</div>' +
+        '<div class="pair-h">Handy nicht erreichbar</div>' +
+        '<div class="pair-p">Der Fernseher kennt dein Handy (' + esc(state.base.replace(/^http:\/\//, '')) + '), bekommt aber keine Verbindung. Ist das Handy im gleichen WLAN und die RoomDeck-Music-App geöffnet?</div>' +
+        '<div style="margin-top:26px"><button type="button" class="pillbtn accent foc" data-act="pair-retry" id="pair-retry-btn">Erneut versuchen</button> ' +
+        '<button type="button" class="pillbtn foc" data-act="pair-new">Neuen Code zeigen</button></div></div>';
+      if (TV) { var b = $('pair-retry-btn'); if (b) { F.el = null; setFocus(b); } }
+    });
+  }
+
+  /* ---------- navigation & layers ---------- */
+  function scrollTop() { $('main').scrollTop = 0; }
+  function showScreens() {
+    var ids = ['home', 'explore', 'search', 'library', 'collection'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = $('scr-' + ids[i]);
+      el.className = 'screen' + (ids[i] === state.screen ? ' on' : '');
+    }
+    var tabs = document.querySelectorAll('.tab');
+    for (var t = 0; t < tabs.length; t++) tabs[t].className = 'tab foc' + (tabs[t].getAttribute('data-tab') === state.tab ? ' on' : '');
+  }
+  function selectTab(tab) {
+    state.tab = tab; state.screen = tab;
+    showScreens(); scrollTop();
+    if (tab === 'home') {
+      if (!state.home.data && !state.home.loading) loadHome(); else { renderHome(); if (TV) tvFocusScreen(); }
+    } else if (tab === 'explore') {
+      if (state.explore.loading) { renderExplore(); }
+      else if (!state.explore.data || state.explore.tab !== state.explore.loadedFor) loadExplore(state.explore.tab);
+      else { renderExplore(); if (TV) tvFocusScreen(); }
+    } else if (tab === 'search') {
+      renderSearchResults();
+      if (TV) {
+        var inp = $('search-input');
+        if (inp && !inp.value) setFocus(inp); else tvFocusScreen();
+      }
+    } else if (tab === 'library') {
+      renderLibrary();
+      if (TV) tvFocusScreen();
+    }
+  }
+  function openLayer(name) {
+    if (name === 'tv' && TV) return;
+    if (name === 'player') state.playLayer = true;
+    if (name === 'queue') {
+      state.queueFromPlayer = (state.layer === 'player' || state.playLayer);
+    }
+    state.layer = name;
+    $('player').className = 'overlay' + ((name === 'player' || (state.playLayer && name === 'queue')) ? ' on' : '');
+    $('sheet-queue').className = 'sheet' + (name === 'queue' ? ' on' : '');
+    $('sheet-design').className = 'sheet' + (name === 'design' ? ' on' : '');
+    $('sheet-tv').className = 'sheet' + (name === 'tv' ? ' on' : '');
+    if (name === 'player') updatePlayerUI();
+    if (name === 'design') renderDesign();
+    if (name === 'tv') renderTvSheet();
+    if (name === 'queue') renderQueue();
+    if (TV) {
+      F.el = null;
+      var root = activeRoot();
+      if (root) setFocus(firstFocusable(root));
+    }
+  }
+  function closeLayer() {
+    var name = state.layer;
+    if (name === 'queue' && state.queueFromPlayer) {
+      state.layer = 'player';
+      $('sheet-queue').className = 'sheet';
+      if (TV) { F.el = null; setFocus(firstFocusable($('player'))); }
+      return;
+    }
+    if (name === 'player') state.playLayer = false;
+    state.layer = null;
+    $('player').className = 'overlay';
+    $('sheet-queue').className = 'sheet';
+    $('sheet-design').className = 'sheet';
+    $('sheet-tv').className = 'sheet';
+    if (TV) { F.el = null; var fb = firstFocusable(activeRoot()); if (fb) setFocus(fb); }
+  }
+  function closeTop() {
+    if (state.layer) { closeLayer(); return true; }
+    return false;
+  }
+  function goBack() {
+    if (state.layer) {
+      if (state.layer === 'queue' && state.queueFromPlayer) {
+        state.layer = 'player';
+        $('sheet-queue').className = 'sheet';
+        if (TV) { F.el = null; setFocus(firstFocusable($('player'))); }
+        return;
+      }
+      closeLayer();
+      return;
+    }
+    if (state.screen === 'collection') { backFromCollection(); return; }
+    if (state.tab !== 'home') { selectTab('home'); return; }
+  }
+  function backFromCollection() {
+    state.screen = state.tab;
+    showScreens(); scrollTop();
+    if (state.screen === 'library') renderLibrary();
+    if (state.screen === 'explore') renderExplore();
+    if (state.screen === 'search') renderSearchResults();
+    if (state.screen === 'home') renderHome();
+    if (TV) tvFocusScreen();
+  }
+  window.__rdBack = function () {
+    if (state.layer) { goBack(); return true; }
+    if (state.screen === 'collection') { backFromCollection(); return true; }
+    if (state.tab !== 'home') { selectTab('home'); return true; }
+    return false;
+  };
+  /* roomdeckmusic://tv?code=ABC123 – opened from a QR code or link on the phone */
+  window.__rdPairCode = function (code) {
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (TV || code.length !== 6) return;
+    openLayer('tv');
+    var inp = $('tv-code');
+    if (inp) { inp.value = code; connectFromInput(); }
+  };
+
+  /* ---------- TV focus engine ---------- */
+  function isShown(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  }
+  function activeRoot() {
+    var ids = ['sheet-design', 'sheet-queue', 'sheet-tv'];
+    for (var i = 0; i < ids.length; i++) if ($(ids[i]).className.indexOf('on') >= 0) return $(ids[i]);
+    if ($('pair').className.indexOf('on') >= 0) return $('pair');
+    if ($('player').className.indexOf('on') >= 0) return $('player');
+    return $('app');
+  }
+  function firstFocusable(root) {
+    if (!root) return null;
+    var n = root.querySelectorAll('.foc');
+    for (var i = 0; i < n.length; i++) if (isShown(n[i])) return n[i];
+    return null;
+  }
+  function focusables() {
+    var root = activeRoot();
+    if (!root) return [];
+    var n = root.querySelectorAll('.foc');
+    var out = [];
+    for (var i = 0; i < n.length; i++) if (isShown(n[i])) out.push(n[i]);
+    return out;
+  }
+  function setFocus(el) {
+    if (F.el === el) return;
+    if (F.el) F.el.className = F.el.className.replace(/\s*\bfocused\b/g, '');
+    F.el = el || null;
+    if (!F.el) return;
+    if (F.el.className.indexOf('focused') < 0) F.el.className = F.el.className + ' focused';
+    try { F.el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    catch (e) { try { F.el.scrollIntoView(false); } catch (e2) { /* ignore */ } }
+  }
+  function overlap1(a1, a2, b1, b2) {
+    var lo = Math.max(a1, b1), hi = Math.min(a2, b2);
+    return hi > lo ? hi - lo : 0;
+  }
+  function moveFocus(dir) {
+    var list = focusables();
+    if (!list.length) { F.el = null; return; }
+    var curEl = F.el && list.indexOf(F.el) >= 0 ? F.el : null;
+    if (!curEl) { setFocus(list[0]); return; }
+    var cur = curEl.getBoundingClientRect();
+    var cx = cur.left + cur.width / 2, cy = cur.top + cur.height / 2;
+    var best = null, bestScore = 1e18;
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c === curEl) continue;
+      var r = c.getBoundingClientRect();
+      var dx = (r.left + r.width / 2) - cx;
+      var dy = (r.top + r.height / 2) - cy;
+      var primary, secondary, ov;
+      if (dir === 'left') { if (dx > -10) continue; primary = -dx; secondary = Math.abs(dy); ov = overlap1(cur.top, cur.bottom, r.top, r.bottom); }
+      else if (dir === 'right') { if (dx < 10) continue; primary = dx; secondary = Math.abs(dy); ov = overlap1(cur.top, cur.bottom, r.top, r.bottom); }
+      else if (dir === 'up') { if (dy > -10) continue; primary = -dy; secondary = Math.abs(dx); ov = overlap1(cur.left, cur.right, r.left, r.right); }
+      else { if (dy < 10) continue; primary = dy; secondary = Math.abs(dx); ov = overlap1(cur.left, cur.right, r.left, r.right); }
+      var score = primary + secondary * 2.6 - ov * 1.8;
+      if (score < bestScore) { bestScore = score; best = c; }
+    }
+    if (best) setFocus(best);
+  }
+  function tvActivate() {
+    var el = F.el;
+    if (!el) { var f = firstFocusable(activeRoot()); if (f) setFocus(f); return; }
+    if (el.tagName === 'INPUT') { try { el.focus(); } catch (e) { /* ignore */ } return; }
+    try { el.click(); } catch (e2) { /* ignore */ }
+  }
+  function tvFocusFirst(root) {
+    if (!root) return;
+    var n = root.querySelectorAll('.foc');
+    for (var i = 0; i < n.length; i++) if (isShown(n[i])) { setFocus(n[i]); return; }
+  }
+  function tvFocusScreen() {
+    if (!TV || state.layer) return;
+    var root = $('scr-' + state.screen);
+    if (!root) return;
+    // Prefer content (cards / rows) over header controls
+    var content = root.querySelector('.shelf-row .card, .rows .row, .col-actions .pillbtn, .segbtn, .lib-card')
+    if (content && isShown(content)) { setFocus(content); return; }
+    tvFocusFirst(root);
+  }
+  function fitStage() {
+    var w = window.innerWidth || 1920, h = window.innerHeight || 1080;
+    var s = Math.min(w / 1920, h / 1080);
+    var st = $('stage');
+    st.style.transform = 'scale(' + s + ')';
+    st.style.left = Math.max(0, Math.round((w - 1920 * s) / 2)) + 'px';
+    st.style.top = Math.max(0, Math.round((h - 1080 * s) / 2)) + 'px';
+  }
+
+  /* ---------- click handling ---------- */
+  function shelvesForScreen() {
+    if (state.screen === 'home') return state.home.data ? state.home.data.shelves : null;
+    if (state.screen === 'explore') return state.explore.data ? state.explore.data.shelves : null;
+    if (state.screen === 'search') return state.search.shelves;
+    if (state.screen === 'collection') return state.collection.shelves;
+    if (state.screen === 'library') return [state.history];
+    return null;
+  }
+  function onItemAct(el) {
+    var sh = el.getAttribute('data-sh');
+    var it = parseInt(el.getAttribute('data-it'), 10);
+    var item = null, list = null, idx = it;
+    if (sh === 'c') {
+      var tracks = (state.collection.data && state.collection.data.items) || [];
+      item = tracks[it]; list = tracks;
+    } else if (sh === 'h') {
+      item = state.history[it]; list = state.history;
+    } else {
+      var shelves = shelvesForScreen();
+      if (!shelves || !shelves[sh]) return;
+      list = shelves[sh].items; item = list[it];
+    }
+    if (!item) return;
+    if (item.kind === 'song' && item.videoId) playFrom(list, idx);
+    else if (item.browseId) openCollection(item);
+  }
+
+  function onClick(ev) {
+    var t = ev.target;
+    var actEl = closestEl(t, '[data-act]');
+    if (!actEl) {
+      var tabEl = closestEl(t, '[data-tab]');
+      if (tabEl) selectTab(tabEl.getAttribute('data-tab'));
+      return;
+    }
+    var act = actEl.getAttribute('data-act');
+    if (act === 'item') { onItemAct(actEl); return; }
+    if (act === 'card') { onItemAct(actEl); return; }
+    if (act === 'open-player') { openLayer('player'); return; }
+    if (act === 'close-player') { closeLayer(); return; }
+    if (act === 'toggle') { togglePlay(); return; }
+    if (act === 'next') { nextTrack(); return; }
+    if (act === 'prev') { prevTrack(); return; }
+    if (act === 'shuffle') { toggleShuffle(); return; }
+    if (act === 'repeat') { toggleRepeat(); return; }
+    if (act === 'queue') { openLayer('queue'); return; }
+    if (act === 'close-sheet') { closeLayer(); return; }
+    if (act === 'design') { openLayer('design'); return; }
+    if (act === 'tv') { openLayer('tv'); return; }
+    if (act === 'retry-home') { loadHome(true); return; }
+    if (act === 'retry-explore') { loadExplore(state.explore.tab, true); return; }
+    if (act === 'retry-search') { doSearch(state.search.q); return; }
+    if (act === 'retry-collection') { if (state.collection.item) openCollectionReload(); return; }
+    if (act === 'explore-tab') { loadExplore(actEl.getAttribute('data-val')); return; }
+    if (act === 'col-back') { backFromCollection(); return; }
+    if (act === 'col-play') { var s1 = collectionSongs(); if (s1.length) playFrom(s1, 0); else toast('Keine Titel gefunden'); return; }
+    if (act === 'col-shuffle') {
+      var s2 = collectionSongs(); if (!s2.length) { toast('Keine Titel gefunden'); return; }
+      state.shuffle = true;
+      var start = Math.floor(Math.random() * s2.length);
+      playFrom(s2, start);
+      updatePlayerUI();
+      return;
+    }
+    if (act === 'set-opt') {
+      var grp = actEl.getAttribute('data-group'), val = actEl.getAttribute('data-val');
+      settings[grp] = val; LS.set('settings', settings); applySettings(); renderDesign();
+      if (TV) {
+        var chips = $('design-body').querySelectorAll('.chip');
+        for (var i = 0; i < chips.length; i++) if (chips[i].getAttribute('data-group') === grp && chips[i].getAttribute('data-val') === val) { F.el = null; setFocus(chips[i]); break; }
+      }
+      return;
+    }
+    if (act === 'reset-opts') {
+      for (var k in DESIGN_DEFAULT) if (Object.prototype.hasOwnProperty.call(DESIGN_DEFAULT, k)) settings[k] = DESIGN_DEFAULT[k];
+      LS.set('settings', settings); applySettings(); renderDesign();
+      if (TV) { F.el = null; var ch = $('design-body').querySelector('.chip'); if (ch) setFocus(ch); }
+      toast('Design zurückgesetzt');
+      return;
+    }
+    if (act === 'q-jump') { jumpTo(parseInt(actEl.getAttribute('data-it'), 10)); return; }
+    if (act === 'q-remove') { ev.stopPropagation(); queueRemove(parseInt(actEl.getAttribute('data-it'), 10)); return; }
+    if (act === 'search-go') { var si = $('search-input'); doSearch(si ? si.value : ''); if (TV && si) si.blur(); return; }
+    if (act === 'tv-connect') { connectFromInput(); return; }
+    if (act === 'tv-open-helper') { tvHelper(); return; }
+    if (act === 'tv-send') { tvSend(); return; }
+    if (act === 'tv-copy') { tvCopy(); return; }
+    if (act === 'pair-retry') { checkPaired(); return; }
+    if (act === 'pair-new') { state.base = ''; state.key = ''; LS.del('pair'); startPairing(); return; }
+  }
+  function openCollectionReload() {
+    var it = state.collection.item;
+    if (!it) return;
+    state.collection.loading = true; state.collection.error = ''; state.collection.data = null; state.collection.shelves = null;
+    delete state.cache[it.browseId];
+    renderCollection();
+    loadBrowse(it.browseId, true, function (err, data) {
+      var c = state.collection;
+      if (!c.item || c.item.browseId !== it.browseId) return;
+      c.loading = false;
+      if (err) c.error = err;
+      else { c.data = data.collection; if (it.kind === 'artist') c.shelves = data.shelves && data.shelves.length ? data.shelves : null; }
+      if (state.screen === 'collection') { renderCollection(); if (TV) tvFocusScreen(); }
+    });
+  }
+
+  function tvHelper() {
+    var info = readInfo();
+    if (!info) { toast('Nur in der Handy-App verfügbar'); return; }
+    var el = $('tv-install-status');
+    if (info.helper) {
+      callNative('openHelper', [], function (res) {
+        if (res && res.ok) { if (el) { el.className = 'tv-status'; el.textContent = 'Apps2Samsung wurde geöffnet. Tippe dort auf „URL“ und füge die Adresse unten ein.'; } }
+        else if (el) { el.className = 'tv-status err'; el.textContent = (res && res.error) || 'Apps2Samsung konnte nicht geöffnet werden.'; }
+      });
+    } else {
+      callNative('downloadHelper', [], function (res) {
+        if (el) {
+          el.className = 'tv-status' + (res && res.ok ? '' : ' err');
+          el.textContent = (res && res.ok) ? 'Der Download von Apps2Samsung wurde im Browser geöffnet. Installiere die App, erlaube unbekannte Quellen und komm dann hierher zurück.' : ((res && res.error) || 'Download konnte nicht geöffnet werden.');
+        }
+      });
+    }
+  }
+  function tvSend() {
+    var info = readInfo();
+    if (!info) { toast('Nur in der Handy-App verfügbar'); return; }
+    var el = $('tv-install-status');
+    callNative('openTvSource', [], function (res) {
+      if (res && res.ok) {
+        if (el) { el.className = 'tv-status'; el.textContent = 'Apps2Samsung wurde mit der TV-App geöffnet. Tippe dort auf „Installieren“ und wähle deinen Samsung-TV.'; }
+      } else {
+        if (el) { el.className = 'tv-status err'; el.textContent = (res && res.error) || 'Apps2Samsung ist noch nicht installiert. Lade es zuerst herunter (Schritt 2).'; }
+      }
+    });
+  }
+  function tvCopy() {
+    var info = readInfo();
+    if (!info) return;
+    var url = 'http://' + info.ip + ':' + info.port + '/tv.wgt';
+    var done = function (ok) {
+      var el = $('tv-install-status');
+      if (el) { el.className = 'tv-status' + (ok ? '' : ' err'); el.textContent = ok ? 'Adresse kopiert: ' + url : 'Kopieren nicht möglich – Adresse steht unten zum Abtippen.'; }
+    };
+    if (nativeBridge() && typeof window.AndroidMusic.copy === 'function') {
+      try { done(!!window.AndroidMusic.copy(url)); } catch (e) { done(false); }
+    } else { done(false); }
+  }
+
+  /* ---------- events ---------- */
+  function onKey(ev) {
+    var k = ev.keyCode || ev.which;
+    var ae = document.activeElement;
+    var inInput = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+    if (TV) {
+      if (inInput) {
+        if (k === 13) {
+          ev.preventDefault();
+          if (ae.id === 'tv-code') { connectFromInput(); ae.blur(); }
+          else if (ae.id === 'search-input') { doSearch(ae.value); ae.blur(); }
+        } else if (k === 10009 || k === 27) { ae.blur(); ev.preventDefault(); if (F.el && F.el.tagName === 'INPUT') { /* keep focus ring */ } }
+        return;
+      }
+      if (k === 37 || k === 38 || k === 39 || k === 40) {
+        ev.preventDefault();
+        if (!F.el) { var f = firstFocusable(activeRoot()); if (f) setFocus(f); }
+        else moveFocus(k === 37 ? 'left' : (k === 39 ? 'right' : (k === 38 ? 'up' : 'down')));
+        return;
+      }
+      if (k === 13) { ev.preventDefault(); tvActivate(); return; }
+      if (k === 10009 || k === 27 || k === 8) { ev.preventDefault(); goBack(); return; }
+      if (k === 415 || k === 19 || k === 10252) { ev.preventDefault(); if (state.queue.length) togglePlay(); return; }
+      return;
+    }
+    if (inInput) {
+      if (k === 13) {
+        if (ae.id === 'search-input') { doSearch(ae.value); ae.blur(); }
+        else if (ae.id === 'tv-code') { connectFromInput(); }
+      }
+      return;
+    }
+    if (k === 32) { ev.preventDefault(); if (state.queue.length || state.resolving) togglePlay(); }
+    else if (k === 27) { goBack(); }
+  }
+
+  function bind() {
+    document.addEventListener('click', onClick, false);
+    document.addEventListener('keydown', onKey, false);
+
+    $('search-input').addEventListener('input', function () {
+      var v = this.value;
+      if (state.searchTimer) clearTimeout(state.searchTimer);
+      if (String(v).replace(/\s/g, '').length < 2) { if (!v) { state.search.shelves = null; state.search.q = ''; renderSearchResults(); } return; }
+      state.searchTimer = setTimeout(function () { doSearch(v); }, 700);
+    }, false);
+
+    var seek = $('pl-seek');
+    seek.addEventListener('input', function () {
+      state.seeking = true;
+      var p = Number(seek.value) / 1000;
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        $('pl-cur').textContent = RD.fmtTime(p * audio.duration);
+      }
+      if (seek.style.setProperty) seek.style.setProperty('--p', (p * 100) + '%');
+    }, false);
+    seek.addEventListener('change', function () {
+      state.seeking = false;
+      var p = Number(seek.value) / 1000;
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        try { audio.currentTime = p * audio.duration; } catch (e) { /* ignore */ }
+        updateProgress();
+      }
+    }, false);
+
+    audio.addEventListener('playing', function () {
+      state.playing = true; state.err = '';
+      updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue();
+    }, false);
+    audio.addEventListener('pause', function () {
+      if (state.playing) { state.playing = false; updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue(); }
+    }, false);
+    audio.addEventListener('ended', function () { nextTrack(true); }, false);
+    audio.addEventListener('timeupdate', updateProgress, false);
+    audio.addEventListener('loadedmetadata', updateProgress, false);
+    audio.addEventListener('durationchange', updateProgress, false);
+    audio.addEventListener('waiting', function () { $('pl-hint').textContent = 'Puffert …'; }, false);
+    audio.addEventListener('error', function () {
+      if (!audio.getAttribute('src')) return;
+      state.playing = false;
+      state.err = 'Stream konnte nicht geladen werden. Bitte erneut versuchen oder Titel überspringen.';
+      updatePlayerUI(); updateMini();
+    }, false);
+  }
+
+  function buildStatic() {
+    $('brand-logo').innerHTML = icon('note');
+    $('scr-search').innerHTML = '<div class="hero hero-small"><div class="hero-hi">Suche</div></div>' +
+      '<div class="searchbox"><input id="search-input" class="inp foc" type="search" autocomplete="off" spellcheck="false" placeholder="Titel, Künstler, Album …" enterkeyhint="search"><button type="button" class="btn-accent foc" data-act="search-go">Suchen</button></div>' +
+      '<div id="search-results"></div>';
+    renderSearchResults();
+    // mini player touch targets
+    var mm = document.querySelectorAll('.mini-art, .mini-meta');
+    for (var i = 0; i < mm.length; i++) mm[i].className += ' foc';
+  }
+
+  function startApp() {
+    state.layer = null; state.playLayer = false;
+    $('pair').className = 'overlay';
+    selectTab('home');
+  }
+
+  function init() {
+    if (TV) {
+      body.className = body.className + ' tv';
+      fitStage();
+      window.addEventListener('resize', fitStage, false);
+      $('btn-tv').style.display = 'none';
+    }
+    applySettings();
+    buildStatic();
+    paintIcons();
+    bind();
+    updateMini();
+    if (TV) {
+      var pr = LS.get('pair', null);
+      if (pr && pr.base && pr.key) { state.base = pr.base; state.key = pr.key; checkPaired(); }
+      else startPairing();
+    } else {
+      var info = readInfo();
+      if (info && info.version) state.key = info.key;
+      startApp();
+    }
+    setInterval(function () { if (!TV) return; var ht = $('scr-home'); if (ht && state.screen === 'home') { var c = ht.querySelector('.hero-clock'); if (c) c.textContent = clockHtml(); } }, 20000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, false);
+  else init();
+})();

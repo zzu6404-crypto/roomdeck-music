@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c16">
+<title>RoomDeck Music</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="bg-aurora acc-mint rad-soft gl-medium fs-m cv-l mot-on clk-on">
+<div id="stage">
+  <div id="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="grain"></div></div>
+
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">
+        <span class="logo" id="brand-logo"></span>
+        <span class="bname">RoomDeck <b>Music</b></span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="pillbtn" data-act="design"><span class="ico" data-icon="gear"></span><span class="lbl">Design</span></button>
+        <button type="button" class="pillbtn" id="btn-tv" data-act="tv"><span class="ico" data-icon="tv"></span><span class="lbl">TV</span></button>
+      </div>
+    </header>
+
+    <nav id="tabs" aria-label="Bereiche">
+      <button type="button" class="tab" data-tab="home">Start</button>
+      <button type="button" class="tab" data-tab="explore">Entdecken</button>
+      <button type="button" class="tab" data-tab="search">Suche</button>
+      <button type="button" class="tab" data-tab="library">Mediathek</button>
+    </nav>
+
+    <main id="main">
+      <section id="scr-home" class="screen"></section>
+      <section id="scr-explore" class="screen"></section>
+      <section id="scr-search" class="screen"></section>
+      <section id="scr-library" class="screen"></section>
+      <section id="scr-collection" class="screen"></section>
+    </main>
+
+    <div id="mini" class="mini" role="region" aria-label="Aktueller Titel">
+      <div class="mini-art" data-act="open-player"><img id="mini-art" alt=""><span class="mini-eq" id="mini-eq"><i></i><i></i><i></i></span></div>
+      <div class="mini-meta" data-act="open-player">
+        <div id="mini-title" class="mini-title">Nichts läuft</div>
+        <div id="mini-sub" class="mini-sub">Wähle einen Titel aus</div>
+      </div>
+      <div class="mini-btns">
+        <button type="button" class="mbtn" data-act="toggle" aria-label="Abspielen oder Pause"><span class="ico" id="mini-play-ico" data-icon="play"></span></button>
+        <button type="button" class="mbtn" data-act="next" aria-label="Weiter"><span class="ico" data-icon="next"></span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vollbild-Player -->
+  <div id="player" class="overlay" role="dialog" aria-label="Player">
+    <div class="pl-bg" id="pl-bg"></div>
+    <div class="pl-wrap">
+      <div class="pl-top">
+        <button type="button" class="iconbtn" data-act="close-player" aria-label="Player schließen"><span class="ico" data-icon="down"></span></button>
+        <div class="pl-head">Läuft gerade</div>
+        <button type="button" class="iconbtn" data-act="queue" aria-label="Warteschlange"><span class="ico" data-icon="queue"></span></button>
+      </div>
+      <div class="pl-body">
+        <div class="pl-artwrap"><img id="pl-art" alt="Cover"><div class="pl-art-glow" id="pl-art-glow"></div></div>
+        <div class="pl-info">
+          <div class="pl-title" id="pl-title">–</div>
+          <div class="pl-sub" id="pl-sub"></div>
+          <div class="pl-hint" id="pl-hint"></div>
+          <div class="pl-prog">
+            <input id="pl-seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Spielposition">
+            <div class="pl-times"><span id="pl-cur">0:00</span><span id="pl-dur">0:00</span></div>
+          </div>
+          <div class="pl-ctrls">
+            <button type="button" class="cbtn small" data-act="shuffle" id="pl-shuffle" aria-label="Zufallswiedergabe"><span class="ico" data-icon="shuffle"></span></button>
+            <button type="button" class="cbtn" data-act="prev" aria-label="Zurück"><span class="ico" data-icon="prev"></span></button>
+            <button type="button" class="cbtn main" data-act="toggle" id="pl-play" aria-label="Abspielen oder Pause"><span class="ico" id="pl-play-ico" data-icon="play"></span></button>
+            <button type="button" class="cbtn" data-act="next" aria-label="Weiter"><span class="ico" data-icon="next"></span></button>
+            <button type="button" class="cbtn small" data-act="repeat" id="pl-repeat" aria-label="Wiederholen"><span class="ico" data-icon="repeat"></span><span class="cbtn-tag" id="pl-repeat-tag"></span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Warteschlange -->
+  <div id="sheet-queue" class="sheet" role="dialog" aria-label="Warteschlange">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div><div class="sheet-title">Warteschlange</div><div class="sheet-sub" id="queue-sub"></div></div>
+        <button type="button" class="iconbtn" data-act="close-sheet" aria-label="Schließen"><span class="ico" data-icon="close"></span></button>
+      </div>
+      <div class="sheet-body" id="queue-body"></div>
+    </div>
+  </div>
+
+  <!-- Design -->
+  <div id="sheet-design" class="sheet" role="dialog" aria-label="Design">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div><div class="sheet-title">Design</div><div class="sheet-sub">Alles wird sofort angewendet und gespeichert.</div></div>
+        <button type="button" class="iconbtn" data-act="close-sheet" aria-label="Schließen"><span class="ico" data-icon="close"></span></button>
+      </div>
+      <div class="sheet-body" id="design-body"></div>
+    </div>
+  </div>
+
+  <!-- TV (nur Handy) -->
+  <div id="sheet-tv" class="sheet" role="dialog" aria-label="Fernseher">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div><div class="sheet-title">Fernseher</div><div class="sheet-sub">TV-App vom Handy auf den Samsung-TV bringen</div></div>
+        <button type="button" class="iconbtn" data-act="close-sheet" aria-label="Schließen"><span class="ico" data-icon="close"></span></button>
+      </div>
+      <div class="sheet-body" id="tv-body"></div>
+    </div>
+  </div>
+
+  <!-- TV-Kopplung -->
+  <div id="pair" class="overlay" role="dialog" aria-label="Mit Handy verbinden"></div>
+
+  <div id="toast" class="toast" role="status"></div>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
