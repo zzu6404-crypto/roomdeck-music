@@ -13,33 +13,38 @@
     newrel: 'FEmusic_new_releases',
     moods: 'FEmusic_moods_and_genres'
   };
+  /* Personal library feeds (need the phone to be signed in to YouTube Music). */
+  RD.LIBRARY = {
+    songs: 'FEmusic_liked_videos',
+    playlists: 'FEmusic_liked_playlists',
+    albums: 'FEmusic_liked_albums',
+    artists: 'FEmusic_library_corpus_track_artists'
+  };
 
-  /* Player clients tried in this order. No login, no cookies, no ads. */
+  /* Player clients tried in this order. They deliver plain audio URLs (no signature cipher)
+     when asked on www.youtube.com with a fresh visitorData for the same client.
+     VISIONOS 1.04 / 1.02 and IOS_PRODUCER 0.147.945 are the clients that still work without
+     a PO token (checked December 2026); ANDROID_VR stays as a last resort. */
   RD.PLAYER_CLIENTS = [
+    {
+      name: 'VISIONOS', ver: '1.04', id: 101,
+      ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      ctx: { deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471' }
+    },
     {
       name: 'VISIONOS', ver: '1.02', id: 101,
       ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
       ctx: { deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471' }
     },
     {
-      name: 'ANDROID_VR', ver: '1.65.10', id: 28,
-      ua: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
-      ctx: { deviceMake: 'Oculus', deviceModel: 'Quest 3', androidSdkVersion: 32, osName: 'Android', osVersion: '12L' }
-    },
-    {
-      name: 'ANDROID_MUSIC', ver: '8.39.42', id: 21,
-      ua: 'com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 15; en_US; Pixel 9 Pro Build/AP4A.250205.002) gzip',
-      ctx: { deviceMake: 'Google', deviceModel: 'Pixel 9 Pro', androidSdkVersion: 35, osName: 'Android', osVersion: '15' }
-    },
-    {
-      name: 'IOS', ver: '21.26.4', id: 5,
-      ua: 'com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+      name: 'IOS_PRODUCER', ver: '0.147.945', id: 92,
+      ua: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
       ctx: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' }
     },
     {
-      name: 'IOS', ver: '21.29.1', id: 5,
-      ua: 'com.google.ios.youtube/21.29.1 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)',
-      ctx: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.5.22F70' }
+      name: 'ANDROID_VR', ver: '1.65.10', id: 28,
+      ua: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      ctx: { deviceMake: 'Oculus', deviceModel: 'Quest 3', androidSdkVersion: 32, osName: 'Android', osVersion: '12L' }
     }
   ];
 
@@ -186,7 +191,8 @@
     };
   };
 
-  RD.playerRequest = function (client, videoId) {
+  /* Client context for the Apple / VR player clients. */
+  RD.playerClient = function (client, visitorData) {
     var c = {
       clientName: client.name,
       clientVersion: client.ver,
@@ -197,15 +203,49 @@
     for (var k in client.ctx) {
       if (Object.prototype.hasOwnProperty.call(client.ctx, k)) c[k] = client.ctx[k];
     }
+    if (visitorData) c.visitorData = visitorData;
+    return c;
+  };
+
+  RD.playerHeaders = function (client, visitorData) {
+    var h = {
+      'Content-Type': 'application/json',
+      'User-Agent': client.ua,
+      'Origin': 'https://www.youtube.com',
+      'X-YouTube-Client-Name': String(client.id),
+      'X-YouTube-Client-Version': client.ver,
+      'X-Goog-Api-Format-Version': '2'
+    };
+    if (visitorData) h['X-Goog-Visitor-Id'] = visitorData;
+    return h;
+  };
+
+  /* Fresh visitor id for one player client. YouTube binds stream URLs to it. */
+  RD.visitorRequest = function (client) {
+    return {
+      url: 'https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false',
+      headers: RD.playerHeaders(client, null),
+      body: { context: { client: RD.playerClient(client, null) } }
+    };
+  };
+
+  RD.parseVisitor = function (json) {
+    try {
+      var v = json.responseContext.visitorData;
+      return typeof v === 'string' ? v : '';
+    } catch (e) { return ''; }
+  };
+
+  RD.playerRequest = function (client, videoId, visitorData) {
     return {
       url: 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': client.ua,
-        'X-YouTube-Client-Name': String(client.id),
-        'X-YouTube-Client-Version': client.ver
-      },
-      body: { context: { client: c }, videoId: videoId, contentCheckOk: true, racyCheckOk: true }
+      headers: RD.playerHeaders(client, visitorData || null),
+      body: {
+        context: { client: RD.playerClient(client, visitorData || null), user: { lockedSafetyMode: false } },
+        videoId: videoId,
+        contentCheckOk: true,
+        racyCheckOk: true
+      }
     };
   };
 
@@ -458,26 +498,32 @@
 
   /* ---------- stream picking ---------- */
 
-  /* Returns { url, mime, bitrate, itag } or { error, status }. Prefers AAC (mp4) audio for wide browser/TV support. */
-  RD.pickAudio = function (json) {
+  /* Returns { url, mime, bitrate, itag } or { error, status }. Prefers AAC (mp4) audio for wide
+     browser/TV support. quality: 'high' (default, best AAC), 'balanced' (~128 kbit/s) or 'low' (~64 kbit/s). */
+  RD.pickAudio = function (json, quality) {
     if (!json) return { error: 'Leere Antwort von YouTube' };
     var ps = json.playabilityStatus || {};
     if (ps.status && ps.status !== 'OK') {
       return { error: ps.reason || ('Status ' + ps.status), status: ps.status };
     }
+    var q = quality === 'low' || quality === 'balanced' ? quality : 'high';
     var sd = json.streamingData || {};
     var formats = (sd.adaptiveFormats || []).concat(sd.formats || []);
     var best = null;
-    var bestScore = -1;
+    var bestScore = -1e15;
     for (var i = 0; i < formats.length; i++) {
       var f = formats[i];
       var mime = String(f.mimeType || '').split(';')[0];
       if (mime.indexOf('audio/') !== 0 || !f.url) continue;
+      var bitrate = Number(f.bitrate) || 0;
       var score = 0;
-      if (mime === 'audio/mp4') score += 1000;
-      else if (mime === 'audio/webm') score += 100;
-      score += Math.min(500, Math.round((f.bitrate || 0) / 1000));
-      if (f.audioTrack && f.audioTrack.audioIsDefault) score += 20;
+      if (mime === 'audio/mp4') score += 1e9;
+      else if (mime === 'audio/webm') score += 1e6;
+      else score += 1e5;
+      if (q === 'low') score += (600000 - Math.min(600000, bitrate)) / 1000;
+      else if (q === 'balanced') score += (400000 - Math.min(400000, Math.abs(bitrate - 128000))) / 1000;
+      else score += Math.min(600000, bitrate) / 1000;
+      if (f.audioTrack && f.audioTrack.audioIsDefault) score += 5;
       if (score > bestScore) {
         bestScore = score;
         best = f;

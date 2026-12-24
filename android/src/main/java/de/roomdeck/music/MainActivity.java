@@ -5,11 +5,14 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.Gravity;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -17,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -35,12 +39,16 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.0.0";
+    private static final String VERSION = "1.1.0";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
     private static final String NTFY = "https://ntfy.sh/";
 
     private WebView webView;
+    private FrameLayout rootLayout;
+    private WebView loginView;
+    private boolean loginVisible;
+    private int loginCbId = -1;
     private MusicServer server;
     private String pendingPairCode;
     private boolean pageReady;
@@ -66,7 +74,9 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#05070F"));
-        setContentView(webView);
+        rootLayout = new FrameLayout(this);
+        rootLayout.addView(webView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(rootLayout);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -122,6 +132,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (loginVisible) {
+            cancelLogin();
+            return;
+        }
         if (webView == null) {
             super.onBackPressed();
             return;
@@ -166,6 +180,156 @@ public class MainActivity extends Activity {
             return getPackageManager().getLaunchIntentForPackage(HELPER_PACKAGE) != null;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /* ---------- YouTube Music login window ---------- */
+
+    private static boolean isLoginHost(String url) {
+        String h = MusicServer.hostOf(url);
+        return h.equals("accounts.google.com") || h.equals("accounts.youtube.com")
+            || h.equals("music.youtube.com") || h.equals("m.youtube.com")
+            || h.equals("youtube.com") || h.endsWith(".google.com") || h.endsWith(".youtube.com")
+            || h.endsWith(".gstatic.com") || h.endsWith(".googleusercontent.com");
+    }
+
+    /* Opens accounts.google.com in a separate WebView above the app. Google blocks embedded
+       WebViews that announce themselves with "; wv", so the UA token is removed (same trick as
+       other open-source YouTube Music clients). Back cancels the login. */
+    private void openLoginView(final int cbId) {
+        if (loginVisible) {
+            JSONObject busy = new JSONObject();
+            try { busy.put("ok", false); busy.put("error", "Anmeldefenster ist bereits offen"); } catch (Exception ignored) { /* ignore */ }
+            deliver(cbId, busy);
+            return;
+        }
+        loginCbId = cbId;
+        loginVisible = true;
+        final WebView lv = new WebView(this);
+        lv.setBackgroundColor(Color.WHITE);
+        WebSettings s = lv.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(lv, true);
+        } catch (Exception e) { /* older WebView */ }
+        String ua = s.getUserAgentString();
+        if (ua != null) {
+            ua = ua.replace("; wv", "");
+            ua = ua.replaceAll("Version/4\\.0\\s*", "");
+            s.setUserAgentString(ua);
+        }
+        lv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                // Google opens account / consent windows via window.open: load them in the same login view.
+                final WebView probe = new WebView(MainActivity.this);
+                probe.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                        if (req != null && req.getUrl() != null) {
+                            String u = req.getUrl().toString();
+                            if (loginVisible && loginView != null && (u.startsWith("https://") || u.startsWith("http://")) && !MusicServer.hostOf(u).equals("play.google.com")) {
+                                loginView.loadUrl(u);
+                            }
+                        }
+                        return true;
+                    }
+                    @Override
+                    public void onPageStarted(WebView v, String url, Bitmap favicon) {
+                        if (loginVisible && loginView != null && url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
+                            loginView.loadUrl(url);
+                        }
+                    }
+                });
+                try {
+                    WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                    transport.setWebView(probe);
+                    resultMsg.sendToTarget();
+                } catch (Exception e) { /* ignore */ }
+                return true;
+            }
+        });
+        lv.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                String h = MusicServer.hostOf(url);
+                if (h.equals("play.google.com")) {
+                    // Some accounts get redirected to the Play Store in WebViews: back to the login page.
+                    view.loadUrl(YtAuth.LOGIN_URL);
+                    return true;
+                }
+                if ((url.startsWith("https://") || url.startsWith("http://")) && isLoginHost(url)) return false;
+                openExternal(url);
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!loginVisible) return;
+                if (!"music.youtube.com".equals(MusicServer.hostOf(url))) return;
+                String ck = null;
+                try { ck = CookieManager.getInstance().getCookie("https://music.youtube.com"); } catch (Exception e) { /* ignore */ }
+                if (ck != null && YtAuth.sapisid(ck) != null) finishLogin(ck);
+            }
+        });
+        loginView = lv;
+        rootLayout.addView(lv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lv.loadUrl(YtAuth.LOGIN_URL);
+    }
+
+    private void finishLogin(final String cookie) {
+        final int cb = loginCbId;
+        removeLoginView();
+        // One live session only: drop the login window's cookies after capture.
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(null);
+            cm.flush();
+        } catch (Exception e) { /* ignore */ }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                JSONObject res = YtAuth.validateAndSave(MainActivity.this, cookie);
+                if (cb >= 0) deliver(cb, res);
+            }
+        }, "rdm-login-validate").start();
+    }
+
+    private void cancelLogin() {
+        final int cb = loginCbId;
+        removeLoginView();
+        try {
+            CookieManager.getInstance().removeAllCookies(null);
+            CookieManager.getInstance().flush();
+        } catch (Exception e) { /* ignore */ }
+        if (cb >= 0) {
+            JSONObject res = new JSONObject();
+            try { res.put("ok", false); res.put("cancelled", true); } catch (Exception ignored) { /* ignore */ }
+            deliver(cb, res);
+        }
+    }
+
+    private void removeLoginView() {
+        loginVisible = false;
+        loginCbId = -1;
+        if (loginView != null) {
+            final WebView lv = loginView;
+            loginView = null;
+            try {
+                rootLayout.removeView(lv);
+                lv.stopLoading();
+                lv.removeAllViews();
+                lv.destroy();
+            } catch (Exception e) { /* ignore */ }
         }
     }
 
@@ -235,6 +399,8 @@ public class MainActivity extends Activity {
                                 try { c.setRequestProperty(k, v); } catch (Exception e) { /* header not allowed */ }
                             }
                         }
+                        // Signed in? Sign music.youtube.com requests with the stored cookies.
+                        YtAuth.apply(MainActivity.this, url, c);
                         if (isPost && body != null && body.length() > 0) {
                             byte[] out = body.getBytes("UTF-8");
                             c.setDoOutput(true);
@@ -359,6 +525,49 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void loginStatus(final int cbId) {
+            JSONObject res = new JSONObject();
+            try {
+                res.put("ok", true);
+                res.put("loggedIn", YtAuth.isLoggedIn(MainActivity.this));
+                res.put("name", YtAuth.isLoggedIn(MainActivity.this) ? YtAuth.name(MainActivity.this) : "");
+            } catch (Exception e) {
+                try { res.put("ok", false); } catch (Exception ignored) { /* ignore */ }
+            }
+            deliver(cbId, res);
+        }
+
+        @JavascriptInterface
+        public void loginStart(final int cbId) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { openLoginView(cbId); }
+            });
+        }
+
+        @JavascriptInterface
+        public void loginPaste(final String text, final int cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    JSONObject res = YtAuth.validateAndSave(MainActivity.this, text);
+                    deliver(cbId, res);
+                }
+            }, "rdm-login-paste").start();
+        }
+
+        @JavascriptInterface
+        public void loginLogout(final int cbId) {
+            YtAuth.clear(MainActivity.this);
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                cm.removeAllCookies(null);
+                cm.flush();
+            } catch (Exception e) { /* ignore */ }
+            JSONObject res = new JSONObject();
+            try { res.put("ok", true); } catch (Exception ignored) { /* ignore */ }
+            deliver(cbId, res);
+        }
+
+        @JavascriptInterface
         public boolean copy(final String text) {
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -373,7 +582,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setTheme(final String theme) {
             final int[] c = new int[2];
-            if ("midnight".equals(theme)) { c[0] = Color.parseColor("#050814"); c[1] = Color.parseColor("#0a1430"); }
+            if ("black".equals(theme)) { c[0] = Color.parseColor("#000000"); c[1] = Color.parseColor("#000000"); }
+            else if ("pearl".equals(theme)) { c[0] = Color.parseColor("#efeae2"); c[1] = Color.parseColor("#efeae2"); }
+            else if ("midnight".equals(theme)) { c[0] = Color.parseColor("#050814"); c[1] = Color.parseColor("#0a1430"); }
             else if ("rose".equals(theme)) { c[0] = Color.parseColor("#140818"); c[1] = Color.parseColor("#2a1028"); }
             else if ("ocean".equals(theme)) { c[0] = Color.parseColor("#04131e"); c[1] = Color.parseColor("#072a38"); }
             else if ("ember".equals(theme)) { c[0] = Color.parseColor("#160806"); c[1] = Color.parseColor("#2c120c"); }

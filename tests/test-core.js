@@ -41,15 +41,56 @@ ok('browseRequest carries the headers YouTube Music requires', () => {
   assert.strictEqual(req.body.context.client.clientName, 'WEB_REMIX');
   assert.strictEqual(req.body.browseId, 'FEmusic_home');
 });
-ok('playerRequest builds an anonymous client payload', () => {
+ok('player clients start with VISIONOS and IOS_PRODUCER (plain audio URLs, Dec 2026)', () => {
+  const names = RD.PLAYER_CLIENTS.map((c) => c.name + ' ' + c.ver);
+  assert.strictEqual(names[0], 'VISIONOS 1.04');
+  assert.ok(names.indexOf('VISIONOS 1.02') > 0);
+  assert.ok(names.indexOf('IOS_PRODUCER 0.147.945') > 0);
+  const vr = RD.PLAYER_CLIENTS.filter((c) => c.name === 'VISIONOS')[0];
+  const ip = RD.PLAYER_CLIENTS.filter((c) => c.name === 'IOS_PRODUCER')[0];
+  assert.strictEqual(vr.id, 101);
+  assert.strictEqual(ip.id, 92);
+  assert.ok(/ios\.youtubeproducer/.test(ip.ua));
+});
+ok('visitorRequest asks www.youtube.com for a visitor id with the client context', () => {
   const c = RD.PLAYER_CLIENTS[0];
-  const req = RD.playerRequest(c, 'dQw4w9WgXcQ');
-  assert.strictEqual(req.body.videoId, 'dQw4w9WgXcQ');
-  assert.strictEqual(req.body.context.client.clientName, c.name);
-  assert.strictEqual(req.body.context.client.clientVersion, c.ver);
+  const req = RD.visitorRequest(c);
+  assert.strictEqual(req.url, 'https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false');
+  assert.strictEqual(req.headers['X-YouTube-Client-Name'], '101');
+  assert.strictEqual(req.headers['X-YouTube-Client-Version'], '1.04');
+  assert.strictEqual(req.headers['X-Goog-Api-Format-Version'], '2');
+  assert.strictEqual(req.headers.Origin, 'https://www.youtube.com');
   assert.strictEqual(req.headers['User-Agent'], c.ua);
+  assert.strictEqual(req.body.context.client.clientName, 'VISIONOS');
+  assert.strictEqual(req.body.context.client.visitorData, undefined);
+});
+ok('parseVisitor reads responseContext.visitorData', () => {
+  assert.strictEqual(RD.parseVisitor({ responseContext: { visitorData: 'CgtVIS' } }), 'CgtVIS');
+  assert.strictEqual(RD.parseVisitor({}), '');
+  assert.strictEqual(RD.parseVisitor(null), '');
+});
+ok('playerRequest sends visitorData in body and header (needed for playable URLs)', () => {
+  const c = RD.PLAYER_CLIENTS[0];
+  const req = RD.playerRequest(c, 'dQw4w9WgXcQ', 'CgtVIS123');
+  assert.strictEqual(req.url, 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false');
+  assert.strictEqual(req.body.videoId, 'dQw4w9WgXcQ');
+  assert.strictEqual(req.body.context.client.clientName, 'VISIONOS');
+  assert.strictEqual(req.body.context.client.clientVersion, '1.04');
+  assert.strictEqual(req.body.context.client.visitorData, 'CgtVIS123');
+  assert.deepStrictEqual(req.body.context.user, { lockedSafetyMode: false });
+  assert.strictEqual(req.headers['X-Goog-Visitor-Id'], 'CgtVIS123');
+  assert.strictEqual(req.headers['User-Agent'], c.ua);
+  assert.strictEqual(req.headers['X-Goog-Api-Format-Version'], '2');
   assert.ok(req.body.contentCheckOk === true);
-  assert.ok(RD.PLAYER_CLIENTS.length >= 4);
+  assert.ok(RD.PLAYER_CLIENTS.length >= 3);
+});
+ok('library feed ids match YouTube Music browse ids', () => {
+  assert.deepStrictEqual(RD.LIBRARY, {
+    songs: 'FEmusic_liked_videos',
+    playlists: 'FEmusic_liked_playlists',
+    albums: 'FEmusic_liked_albums',
+    artists: 'FEmusic_library_corpus_track_artists'
+  });
 });
 
 console.log('home');
@@ -182,6 +223,19 @@ ok('prefers AAC (audio/mp4) with the highest bitrate and ignores video tracks', 
 ok('falls back to webm/opus when only that exists', () => {
   const p = RD.pickAudio({ playabilityStatus: { status: 'OK' }, streamingData: { adaptiveFormats: [fmt('audio/webm', 160000, 251), fmt('audio/webm', 48000, 249)] } });
   assert.strictEqual(p.itag, 251);
+});
+ok('quality setting picks high / balanced / low AAC bitrates', () => {
+  const json = { playabilityStatus: { status: 'OK' }, streamingData: { adaptiveFormats: [fmt('audio/mp4', 48000, 139), fmt('audio/mp4', 130000, 140), fmt('audio/mp4', 256000, 141), fmt('audio/webm', 160000, 251)] } };
+  assert.strictEqual(RD.pickAudio(json, 'high').itag, 141);
+  assert.strictEqual(RD.pickAudio(json, 'balanced').itag, 140);
+  assert.strictEqual(RD.pickAudio(json, 'low').itag, 139);
+  assert.strictEqual(RD.pickAudio(json, 'low').mime, 'audio/mp4');
+  assert.strictEqual(RD.pickAudio(json).itag, 141, 'default stays high');
+});
+ok('audio formats without a direct url (only signatureCipher) are reported', () => {
+  const p = RD.pickAudio({ playabilityStatus: { status: 'OK' }, streamingData: { adaptiveFormats: [{ mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130000, itag: 140, signatureCipher: 's=abc' }] } });
+  assert.ok(/keine direkte Audio-URL/.test(p.error), p.error);
+  assert.ok(!p.url);
 });
 ok('reports LOGIN_REQUIRED with the reason text', () => {
   const p = RD.pickAudio({ playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Melde dich an, damit wir sehen, dass du kein Bot bist' } });

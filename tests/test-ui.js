@@ -33,7 +33,7 @@ function makeWav(seconds, freq) {
 }
 const WAV = makeWav(8, 330);
 
-const state = { playerCalls: [], streamCalls: 0, ntfy: {} };
+const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {} };
 
 function mockProxy(env) {
   const url = env.url || '';
@@ -48,21 +48,43 @@ function mockProxy(env) {
     if (id === 'FEmusic_charts') return { status: 200, body: CHARTS };
     if (id === 'FEmusic_new_releases') return { status: 200, body: NEWREL };
     if (id === 'FEmusic_moods_and_genres') return { status: 200, body: CHARTS };
+    // personal library feeds (only requested while signed in)
+    state.browseCalls = state.browseCalls || [];
+    state.browseCalls.push(id);
+    if (id === 'FEmusic_liked_videos') return { status: 200, body: SEARCH };
+    if (id === 'FEmusic_liked_playlists' || id === 'FEmusic_liked_albums') return { status: 200, body: HOME };
+    if (id === 'FEmusic_library_corpus_track_artists') return { status: 200, body: CHARTS };
     return { status: 200, body: PLAYLIST };
   }
   if (url.indexOf('/youtubei/v1/search') >= 0) return { status: 200, body: SEARCH };
+  if (url.indexOf('/youtubei/v1/visitor_id') >= 0) {
+    const vc = ((body.context || {}).client || {});
+    state.visitorCalls.push(vc.clientName + ' ' + vc.clientVersion + '|' + ((env.headers || {})['X-Goog-Api-Format-Version'] || ''));
+    if (!vc.clientName || !vc.clientVersion || !vc.userAgent) return { status: 200, body: {} };
+    return { status: 200, body: { responseContext: { visitorData: 'VIS-' + vc.clientName + '-' + state.visitorCalls.length } } };
+  }
   if (url.indexOf('/youtubei/v1/player') >= 0) {
     const client = ((body.context || {}).client || {});
-    state.playerCalls.push(client.clientName);
+    const hdr = env.headers || {};
+    const visOk = !!client.visitorData && hdr['X-Goog-Visitor-Id'] === client.visitorData && hdr['X-Goog-Api-Format-Version'] === '2' && hdr.Origin === 'https://www.youtube.com';
+    state.playerCalls.push(client.clientName + ' ' + client.clientVersion + (visOk ? ' vis' : ' NOVIS'));
+    if (!visOk) {
+      // like the real API without visitor data: formats exist but carry no playable url
+      return { status: 200, body: { playabilityStatus: { status: 'OK' }, streamingData: { adaptiveFormats: [
+        { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130000, itag: 140, signatureCipher: 's=abc' }
+      ] } } };
+    }
     if (client.clientName === 'VISIONOS' || client.clientName === 'ANDROID_VR') {
       return { status: 200, body: { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Melde dich an, damit wir sehen, dass du kein Bot bist' } } };
     }
+    // IOS_PRODUCER: plain AAC audio URLs (no cipher, no PO token)
     return {
       status: 200,
       body: {
         playabilityStatus: { status: 'OK' },
         streamingData: { adaptiveFormats: [
-          { mimeType: 'audio/webm; codecs="opus"', bitrate: 160000, itag: 251, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=audio' },
+          { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130677, itag: 140, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=audio140' },
+          { mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 48000, itag: 139, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=audio139' },
           { mimeType: 'video/mp4; codecs="avc1"', bitrate: 2000000, itag: 137, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=video' }
         ] }
       }
@@ -98,10 +120,11 @@ function startServer() {
       }
       if (p === '/ping') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
-        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.0.0', ok: true }));
+        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.1.0', ok: true, loggedIn: true, name: 'Test Konto' }));
       }
       if (p === '/stream') {
         state.streamCalls++;
+        state.streamUrls.push(u.searchParams.get('u') || '');
         const range = req.headers.range;
         const m = range ? /bytes=(\d+)-(\d*)/.exec(range) : null;
         if (m) {
@@ -142,7 +165,11 @@ function startServer() {
         if (!tv && rel === 'index.html') {
           // Stub of the Android JS bridge (same method names/signatures as MainActivity.Bridge).
           const bridge = '<script>window.AndroidMusic = {' +
-            'info: function () { return JSON.stringify({ ip: "192.168.1.50", port: 8787, key: "' + TOKEN + '", version: "1.0.0", helper: true }); },' +
+            'info: function () { return JSON.stringify({ ip: "192.168.1.50", port: 8787, key: "' + TOKEN + '", version: "1.1.0", helper: true }); },' +
+            'loginStatus: function (cbId) { window.__rdNative(cbId, JSON.stringify({ ok: true, loggedIn: !!window.__loginState, name: window.__loginState || "" })); },' +
+            'loginStart: function (cbId) { window.__loginStartCalls = (window.__loginStartCalls || 0) + 1; setTimeout(function () { window.__loginState = "Test Konto"; window.__rdNative(cbId, JSON.stringify({ ok: true, loggedIn: true, name: "Test Konto" })); }, 60); },' +
+            'loginPaste: function (text, cbId) { window.__lastPaste = text; if (String(text).indexOf("SAPISID=") >= 0) { window.__loginState = "Cookie Konto"; window.__rdNative(cbId, JSON.stringify({ ok: true, loggedIn: true, name: "Cookie Konto" })); } else { window.__rdNative(cbId, JSON.stringify({ ok: false, error: "Im Cookie fehlen SAPISID bzw. __Secure-3PAPISID" })); } },' +
+            'loginLogout: function (cbId) { window.__loginState = ""; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'http: function (method, url, headersJson, body, cbId) { fetch("/proxy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url, method: method, headers: JSON.parse(headersJson || "{}"), body: body || "" }) }).then(function (r) { return r.text(); }).then(function (t) { window.__rdNative(cbId, t); }).catch(function (e) { window.__rdNative(cbId, JSON.stringify({ status: 0, error: String(e) })); }); },' +
             'connectTv: function (code, cbId) { window.__lastTvCode = code; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'openHelper: function (cbId) { window.__helperOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
@@ -229,7 +256,8 @@ async function phoneFlow(browser, base) {
   const audioState = await page.evaluate(() => { const a = document.getElementById('audio'); return { t: a.currentTime, d: a.duration, paused: a.paused, src: a.getAttribute('src') || '' }; });
   check('audio element is really playing through /stream', audioState.t > 0.25 && audioState.d > 5 && !audioState.paused, JSON.stringify(audioState));
   check('stream URL points at the same-origin proxy with the resolved googlevideo URL', audioState.src.indexOf('/stream?') === 0 && audioState.src.indexOf('googlevideo.com') > 0, audioState.src.slice(0, 80));
-  check('player resolved after skipping the LOGIN_REQUIRED clients', state.playerCalls.indexOf('VISIONOS') >= 0 && state.playerCalls.indexOf('ANDROID_MUSIC') >= 0, state.playerCalls.join(','));
+  check('stream resolution asks for a visitor id per client and falls back to IOS_PRODUCER', state.visitorCalls.some((v) => /^VISIONOS 1\.04\|2$/.test(v)) && state.playerCalls.some((p) => /^VISIONOS 1\.04 vis$/.test(p)) && state.playerCalls.some((p) => /^IOS_PRODUCER 0\.147\.945 vis$/.test(p)), state.visitorCalls.join(',') + ' || ' + state.playerCalls.join(','));
+  check('audio uses the highest AAC stream (itag 140) from the resolved url', /audio140/.test(audioState.src), audioState.src.slice(0, 140));
   check('mini player mirrors the current track', (await page.textContent('#mini-title')) === firstTitle);
   await page.screenshot({ path: path.join(SCREENS, 'phone-player.png') });
 
@@ -293,30 +321,81 @@ async function phoneFlow(browser, base) {
   await sleep(350);
   await page.screenshot({ path: path.join(SCREENS, 'phone-library.png') });
 
-  // design
+  // account: login with YouTube Music → personal library
+  await page.click('#topbar [data-act="account"]');
+  await page.waitForSelector('#sheet-account.on .tv-card', { timeout: 5000 });
+  const accText = await page.textContent('#account-body');
+  check('account sheet offers YouTube Music login and cookie fallback', accText.indexOf('Mit YouTube Music anmelden') >= 0 && accText.indexOf('Cookie einfügen') >= 0);
+  check('top bar carries a Konto button', (await page.$('#topbar [data-act="account"]')) !== null);
+  await sleep(300);
+  await page.screenshot({ path: path.join(SCREENS, 'phone-account.png') });
+  await page.click('#account-body [data-act="account-paste-toggle"]');
+  await page.waitForSelector('#acct-cookie', { timeout: 3000 });
+  await page.fill('#acct-cookie', 'foo=bar');
+  await page.click('#account-body [data-act="account-paste-save"]');
+  await sleep(120);
+  check('cookie fallback rejects input without SAPISID', (await page.textContent('#acct-status')).indexOf('fehlen SAPISID') >= 0);
+  await page.click('#account-body [data-act="account-login"]');
+  await page.waitForSelector('#account-body .acct-card.on', { timeout: 5000 });
+  check('login via bridge signs the account in and shows the name', (await page.textContent('#account-body .acct-name')) === 'Test Konto' && (await page.evaluate(() => window.__loginStartCalls)) === 1);
+  await page.click('#sheet-account [data-act="close-sheet"]');
+  await sleep(200);
+  await page.click('.tab[data-tab="library"]');
+  await page.waitForFunction(() => { const t = document.querySelectorAll('#scr-library .shelf-title'); return Array.prototype.some.call(t, (e) => e.textContent === 'Gelikte Titel'); }, null, { timeout: 10000 });
+  await page.waitForSelector('#scr-library .rows .row', { timeout: 10000 });
+  const libTitles = await page.$$eval('#scr-library .shelf-title', (els) => els.map((e) => e.textContent));
+  check('signed-in library lists personal feeds (songs, playlists, albums, artists)', ['Gelikte Titel', 'Playlists', 'Alben', 'Interpreten'].every((x) => libTitles.indexOf(x) >= 0), libTitles.join(' | '));
+  check('personal feed asked YouTube Music for the liked songs', (state.browseCalls || []).indexOf('FEmusic_liked_videos') >= 0);
+  await sleep(350);
+  await page.screenshot({ path: path.join(SCREENS, 'phone-library-login.png') });
+  await page.click('.tab[data-tab="home"]');
+  await page.waitForSelector('#scr-home.on .shelf .card', { timeout: 10000 });
+  check('home greets the signed-in account', (await page.textContent('#scr-home .hero-date')).indexOf('Angemeldet als Test Konto') >= 0);
+
+  // design & settings: 21 groups
   await page.click('#topbar [data-act="design"]');
   await page.waitForSelector('#sheet-design.on .opt-group', { timeout: 5000 });
-  check('design sheet offers 8 option groups', (await page.$$eval('#design-body .opt-group', (els) => els.length)) === 8);
-  for (const [g, v] of [['bg', 'rose'], ['accent', 'pink'], ['radius', 'round'], ['glass', 'strong'], ['font', 'l'], ['cover', 'm'], ['motion', 'off'], ['clock', 'off']]) {
+  check('design sheet offers 21 option groups in 7 sections', (await page.$$eval('#design-body .opt-group', (els) => els.length)) === 21 && (await page.$$eval('#design-body .opt-section', (els) => els.length)) === 7);
+  const designCases = [['bg', 'rose'], ['accent', 'pink'], ['glass', 'strong'], ['radius', 'round'], ['typeface', 'serif'], ['font', 'l'], ['density', 'compact'], ['artSize', 'l'], ['cover', 'xl'], ['coverShape', 'round'], ['glow', 'strong'], ['playerBg', 'solid'], ['line', 'thick'], ['eq', 'off'], ['greet', 'off'], ['clock', 'off'], ['date', 'off'], ['motion', 'off'], ['quality', 'low'], ['speed', '1.25'], ['sleep', '30']];
+  for (const [g, v] of designCases) {
     await page.click('#design-body .chip[data-group="' + g + '"][data-val="' + v + '"]');
   }
   const cls = await page.evaluate(() => document.body.className);
-  check('all eight design options apply live', ['bg-rose', 'acc-pink', 'rad-round', 'gl-strong', 'fs-l', 'cv-m', 'mot-off', 'clk-off'].every((c) => cls.indexOf(c) >= 0), cls);
+  check('all 18 look options apply live as body classes', ['bg-rose', 'acc-pink', 'gl-strong', 'rad-round', 'tf-serif', 'fs-l', 'den-compact', 'as-l', 'cv-xl', 'cs-round', 'gw-strong', 'pb-solid', 'sl-thick', 'eq-off', 'gr-off', 'clk-off', 'dt-off', 'mot-off'].every((c) => cls.indexOf(c) >= 0), cls);
+  check('playback options apply live (speed 1.25×, sleep timer armed)', (await page.evaluate(() => document.getElementById('audio').playbackRate)) === 1.25 && (await page.evaluate(() => document.querySelector('#design-body .chip.on[data-group="sleep"]').getAttribute('data-val'))) === '30');
   await sleep(350);
   await page.screenshot({ path: path.join(SCREENS, 'phone-design.png') });
   await page.reload();
   await page.waitForSelector('#scr-home.on .shelf .card', { timeout: 15000 });
   const cls2 = await page.evaluate(() => document.body.className);
-  check('design choices survive an app restart (localStorage)', cls2.indexOf('bg-rose') >= 0 && cls2.indexOf('acc-pink') >= 0 && cls2.indexOf('rad-round') >= 0 && cls2.indexOf('mot-off') >= 0, cls2);
+  check('design choices survive an app restart (localStorage)', ['bg-rose', 'acc-pink', 'rad-round', 'tf-serif', 'as-l', 'pb-solid', 'gw-strong', 'mot-off'].every((c) => cls2.indexOf(c) >= 0), cls2);
+  await page.click('#topbar [data-act="design"]');
+  await page.waitForSelector('#sheet-design.on .opt-reset', { timeout: 5000 });
+  check('greeting, clock and subtitle stay hidden after restart', (await page.$$eval('#scr-home .hero-hi', (e) => e.length)) === 0 && (await page.$eval('#scr-home .hero-clock', (e) => getComputedStyle(e).display)) === 'none' && (await page.$$eval('#scr-home .hero-date', (e) => e.length)) === 0);
+  check('sleep timer is not restored after a restart', (await page.evaluate(() => document.querySelector('#design-body .chip.on[data-group="sleep"]').getAttribute('data-val'))) === 'off');
+  await page.click('#sheet-design [data-act="close-sheet"]');
   await sleep(350);
   await page.screenshot({ path: path.join(SCREENS, 'phone-home-rose.png') });
   await page.click('#topbar [data-act="design"]');
   await page.waitForSelector('#sheet-design.on .opt-reset', { timeout: 5000 });
   await page.click('#design-body .opt-reset');
   const cls3 = await page.evaluate(() => document.body.className);
-  check('reset restores the default design', ['bg-aurora', 'acc-mint', 'rad-soft', 'gl-medium', 'fs-m', 'cv-l', 'mot-on', 'clk-on'].every((c) => cls3.indexOf(c) >= 0), cls3);
+  check('reset restores all 21 defaults', ['bg-aurora', 'acc-mint', 'rad-soft', 'gl-medium', 'fs-m', 'cv-l', 'mot-on', 'clk-on', 'tf-sans', 'den-normal', 'as-m', 'cs-soft', 'pb-blur', 'gw-medium', 'sl-medium', 'eq-on', 'dt-on', 'gr-on'].every((c) => cls3.indexOf(c) >= 0) && (await page.$$eval('#design-body .chip.on', (e) => e.length)) === 21, cls3);
+  check('reset restores normal playback speed', (await page.evaluate(() => document.getElementById('audio').playbackRate)) === 1);
+  // light theme + showcase look for the screenshots
+  for (const [g, v] of [['bg', 'pearl'], ['accent', 'blue'], ['typeface', 'rund']]) {
+    await page.click('#design-body .chip[data-group="' + g + '"][data-val="' + v + '"]');
+  }
   await page.click('#sheet-design [data-act="close-sheet"]');
-  await sleep(200);
+  await sleep(400);
+  await page.screenshot({ path: path.join(SCREENS, 'phone-home-light.png') });
+  await page.click('#topbar [data-act="design"]');
+  await page.waitForSelector('#sheet-design.on .opt-reset', { timeout: 5000 });
+  for (const [g, v] of [['bg', 'rose'], ['accent', 'pink'], ['typeface', 'sans'], ['radius', 'round'], ['glass', 'strong'], ['font', 'l'], ['cover', 'm'], ['motion', 'off'], ['clock', 'off']]) {
+    await page.click('#design-body .chip[data-group="' + g + '"][data-val="' + v + '"]');
+  }
+  await page.click('#sheet-design [data-act="close-sheet"]');
+  await sleep(300);
 
   // TV sheet (phone)
   await page.click('#topbar [data-act="tv"]');
@@ -343,7 +422,7 @@ async function phoneFlow(browser, base) {
   await sleep(300);
   await page.screenshot({ path: path.join(SCREENS, 'phone-tv.png') });
   await page.click('#sheet-tv [data-act="close-sheet"]');
-  check('design sheet called the native theme hook', (await page.evaluate(() => window.__theme)) === 'aurora');
+  check('design sheet called the native theme hook with the chosen background', (await page.evaluate(() => window.__theme)) === 'rose');
 
   check('no JavaScript errors on the phone flow', errs.length === 0, errs.join(' || '));
   await ctx.close();
@@ -392,6 +471,7 @@ async function tvFlow(browser, base, ntfyPost) {
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   await page.waitForSelector('#scr-collection.on .col-actions .pillbtn', { timeout: 10000 });
+  await page.waitForFunction(() => { const e = document.querySelector('#scr-collection .col-title'); return !!e && e.textContent === 'Top 100 Live-Performances – USA'; }, null, { timeout: 10000 });
   check('OK opens the focused card as a collection', (await page.textContent('#scr-collection .col-title')) === 'Top 100 Live-Performances – USA');
   await sleep(450);
   await page.screenshot({ path: path.join(SCREENS, 'tv-collection.png') });
@@ -418,6 +498,23 @@ async function tvFlow(browser, base, ntfyPost) {
   await page.keyboard.press('Backspace');
   await sleep(300);
   check('Back closes the player on TV', (await page.$('#player.on')) === null);
+
+  // signed-in library + account sheet on TV (login comes from the phone via /ping)
+  await page.click('.tab[data-tab="library"]');
+  await page.waitForFunction(() => { const t = document.querySelectorAll('#scr-library .shelf-title'); return Array.prototype.some.call(t, (e) => e.textContent === 'Gelikte Titel'); }, null, { timeout: 10000 });
+  await page.waitForSelector('#scr-library .rows .row', { timeout: 10000 });
+  check('TV shows the phone account\'s personal library', (await page.$$eval('#scr-library .shelf-title', (els) => els.map((e) => e.textContent))).indexOf('Gelikte Titel') >= 0 && (await page.textContent('#scr-library .hero-date')).indexOf('Test Konto') >= 0);
+  await sleep(400);
+  await page.screenshot({ path: path.join(SCREENS, 'tv-library.png') });
+  await page.click('#topbar [data-act="account"]');
+  await page.waitForSelector('#sheet-account.on .tv-card', { timeout: 5000 });
+  const tvAcc = await page.textContent('#account-body');
+  check('TV account sheet shows the phone account and where to sign in', tvAcc.indexOf('Angemeldet als Test Konto') >= 0 && tvAcc.indexOf('Anmeldung der Handy-App') >= 0, tvAcc.slice(0, 90));
+  await sleep(300);
+  await page.screenshot({ path: path.join(SCREENS, 'tv-account.png') });
+  await page.keyboard.press('Backspace');
+  await sleep(250);
+  check('Back closes the account sheet on TV', (await page.$('#sheet-account.on')) === null);
 
   // design sheet on TV
   await page.click('#topbar [data-act="design"]');

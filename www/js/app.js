@@ -42,7 +42,8 @@
     search: '<circle cx="11" cy="11" r="6.6"/><path d="M20 20l-3.7-3.7"/>',
     note: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.6" fill="currentColor" stroke="none"/><circle cx="16.5" cy="16" r="2.6" fill="currentColor" stroke="none"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.5h9.2L17.5 7M10 11v5M14 11v5"/>',
-    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M11 18.5h2"/>'
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M11 18.5h2"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/>'
   };
   function icon(name) {
     return '<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg></span>';
@@ -68,31 +69,78 @@
     del: function (k) { try { localStorage.removeItem('rdm.' + k); } catch (e) { /* ignore */ } }
   };
 
-  /* ---------- design settings ---------- */
-  var DESIGN_DEFAULT = { bg: 'aurora', accent: 'mint', glass: 'medium', radius: 'soft', font: 'm', cover: 'l', motion: 'on', clock: 'on' };
+  /* ---------- design & playback settings ---------- */
+  var DESIGN_DEFAULT = {
+    bg: 'aurora', accent: 'mint', glass: 'medium', radius: 'soft',
+    typeface: 'sans', font: 'm', density: 'normal', artSize: 'm',
+    cover: 'l', coverShape: 'soft', playerBg: 'blur', glow: 'medium', line: 'medium', eq: 'on',
+    motion: 'on', clock: 'on', date: 'on', greet: 'on',
+    quality: 'high', speed: '1', sleep: 'off'
+  };
   var DESIGN = [
-    { key: 'bg', label: 'Hintergrund', opts: [['aurora', 'Aurora'], ['midnight', 'Mitternacht'], ['rose', 'Rosé'], ['ocean', 'Ozean'], ['ember', 'Glut'], ['graphite', 'Graphit']], swatch: 'bg' },
-    { key: 'accent', label: 'Akzentfarbe', opts: [['mint', 'Mint'], ['blue', 'Blau'], ['pink', 'Rosa'], ['amber', 'Bernstein'], ['violet', 'Violett'], ['red', 'Koralle']], swatch: 'acc' },
-    { key: 'glass', label: 'Glas-Stärke', opts: [['light', 'Zart'], ['medium', 'Mittel'], ['strong', 'Kräftig']] },
-    { key: 'radius', label: 'Ecken', opts: [['soft', 'Weich'], ['round', 'Rund'], ['sharp', 'Kantig']] },
-    { key: 'font', label: 'Schriftgröße', opts: [['s', 'Klein'], ['m', 'Normal'], ['l', 'Groß']] },
-    { key: 'cover', label: 'Cover-Größe im Player', opts: [['m', 'Kompakt'], ['l', 'Groß']] },
-    { key: 'motion', label: 'Bewegung', opts: [['on', 'An'], ['off', 'Aus']] },
-    { key: 'clock', label: 'Uhr auf dem Startbildschirm', opts: [['on', 'An'], ['off', 'Aus']] }
+    { section: 'Farben & Hintergrund' },
+    { key: 'bg', label: 'Hintergrund', opts: [['aurora', 'Aurora'], ['midnight', 'Mitternacht'], ['rose', 'Rosé'], ['ocean', 'Ozean'], ['ember', 'Glut'], ['graphite', 'Graphit'], ['black', 'OLED-Schwarz'], ['pearl', 'Hell']], swatch: 'bg' },
+    { key: 'accent', label: 'Akzentfarbe', opts: [['mint', 'Mint'], ['blue', 'Blau'], ['pink', 'Rosa'], ['amber', 'Bernstein'], ['violet', 'Violett'], ['red', 'Koralle'], ['cyan', 'Cyan'], ['lime', 'Limette'], ['orange', 'Orange'], ['white', 'Weiß']], swatch: 'acc' },
+    { key: 'glass', label: 'Glas-Stärke', opts: [['off', 'Aus'], ['light', 'Zart'], ['medium', 'Mittel'], ['strong', 'Kräftig']] },
+    { section: 'Schrift & Form' },
+    { key: 'typeface', label: 'Schriftart', opts: [['sans', 'Sans'], ['rund', 'Rund'], ['serif', 'Serif'], ['mono', 'Mono']] },
+    { key: 'font', label: 'Schriftgröße', opts: [['s', 'Klein'], ['m', 'Normal'], ['l', 'Groß'], ['xl', 'Sehr groß']] },
+    { key: 'radius', label: 'Ecken', opts: [['soft', 'Weich'], ['round', 'Rund'], ['pill', 'Sehr rund'], ['sharp', 'Kantig']] },
+    { key: 'density', label: 'Abstände', opts: [['compact', 'Kompakt'], ['normal', 'Normal'], ['wide', 'Luftig']] },
+    { section: 'Karten & Cover' },
+    { key: 'artSize', label: 'Kartengröße', opts: [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']] },
+    { key: 'cover', label: 'Cover-Größe im Player', opts: [['m', 'Kompakt'], ['l', 'Groß'], ['xl', 'Sehr groß']] },
+    { key: 'coverShape', label: 'Cover-Form', opts: [['soft', 'Abgerundet'], ['round', 'Kreis'], ['square', 'Eckig']] },
+    { key: 'glow', label: 'Cover-Schein im Player', opts: [['off', 'Aus'], ['soft', 'Zart'], ['medium', 'Mittel'], ['strong', 'Stark']] },
+    { section: 'Player' },
+    { key: 'playerBg', label: 'Player-Hintergrund', opts: [['blur', 'Cover verschwommen'], ['grad', 'Farbverlauf'], ['solid', 'Schlicht']] },
+    { key: 'line', label: 'Fortschrittsbalken', opts: [['thin', 'Dünn'], ['medium', 'Normal'], ['thick', 'Dick']] },
+    { key: 'eq', label: 'Equalizer-Balken im Mini-Player', opts: [['on', 'An'], ['off', 'Aus']] },
+    { section: 'Startseite' },
+    { key: 'greet', label: 'Begrüßung', opts: [['on', 'An'], ['off', 'Aus']] },
+    { key: 'clock', label: 'Uhr', opts: [['on', 'An'], ['off', 'Aus']] },
+    { key: 'date', label: 'Untertitel', opts: [['on', 'An'], ['off', 'Aus']] },
+    { section: 'Bewegung' },
+    { key: 'motion', label: 'Animationen', opts: [['on', 'An'], ['off', 'Aus']] },
+    { section: 'Wiedergabe' },
+    { key: 'quality', label: 'Klangqualität', opts: [['high', 'Hoch (256 kbit/s)'], ['balanced', 'Ausgewogen (128 kbit/s)'], ['low', 'Sparsam (64 kbit/s)']] },
+    { key: 'speed', label: 'Wiedergabegeschwindigkeit', opts: [['0.75', '0,75×'], ['1', 'Normal'], ['1.25', '1,25×'], ['1.5', '1,5×']] },
+    { key: 'sleep', label: 'Sleep-Timer (stoppt die Wiedergabe)', opts: [['off', 'Aus'], ['15', '15 Minuten'], ['30', '30 Minuten'], ['60', '60 Minuten']] }
   ];
   var settings = {};
   (function loadSettings() {
     var saved = LS.get('settings', null) || {};
     for (var k in DESIGN_DEFAULT) if (Object.prototype.hasOwnProperty.call(DESIGN_DEFAULT, k)) settings[k] = saved[k] || DESIGN_DEFAULT[k];
+    settings.sleep = 'off'; // a sleep timer never survives an app restart
   })();
-  var DESIGN_PREFIX = { bg: 'bg', accent: 'acc', glass: 'gl', radius: 'rad', font: 'fs', cover: 'cv', motion: 'mot', clock: 'clk' };
+  var DESIGN_PREFIX = { bg: 'bg', accent: 'acc', glass: 'gl', radius: 'rad', typeface: 'tf', font: 'fs', density: 'den', artSize: 'as', cover: 'cv', coverShape: 'cs', playerBg: 'pb', glow: 'gw', line: 'sl', eq: 'eq', motion: 'mot', clock: 'clk', date: 'dt', greet: 'gr' };
   function applySettings() {
     var cls = [];
     for (var k in DESIGN_PREFIX) if (Object.prototype.hasOwnProperty.call(DESIGN_PREFIX, k)) cls.push(DESIGN_PREFIX[k] + '-' + settings[k]);
     body.className = cls.join(' ') + (TV ? ' tv' : '');
+    var a = $('audio');
+    if (a) { try { a.playbackRate = parseFloat(settings.speed) || 1; } catch (e) { /* ignore */ } }
     if (window.AndroidMusic && typeof window.AndroidMusic.setTheme === 'function') {
-      try { window.AndroidMusic.setTheme(settings.bg); } catch (e) { /* ignore */ }
+      try { window.AndroidMusic.setTheme(settings.bg); } catch (e2) { /* ignore */ }
     }
+  }
+  var sleepTimer = null, sleepAt = 0;
+  function setSleepTimer(val) {
+    if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null; }
+    settings.sleep = val || 'off';
+    if (settings.sleep === 'off') return;
+    var mins = parseInt(settings.sleep, 10) || 0;
+    if (!mins) return;
+    sleepAt = Date.now() + mins * 60000;
+    toast('Sleep-Timer: ' + mins + ' Minuten');
+    sleepTimer = setInterval(function () {
+      if (Date.now() < sleepAt) return;
+      clearInterval(sleepTimer); sleepTimer = null;
+      settings.sleep = 'off';
+      try { audio.pause(); } catch (e) { /* ignore */ }
+      toast('Sleep-Timer beendet – Wiedergabe gestoppt');
+      if (state.layer === 'design') renderDesign();
+    }, 1000);
   }
 
   /* ---------- state ---------- */
@@ -105,7 +153,8 @@
     explore: { tab: 'charts', loading: false, error: '', data: null },
     search: { q: '', loading: false, error: '', shelves: null },
     collection: { item: null, loading: false, error: '', data: null, shelves: null, fromTab: 'home' },
-    library: {},
+    library: { feeds: {}, loading: {} },
+    account: { loggedIn: false, name: '', pasteOpen: false },
     queue: [], index: -1, playing: false, resolving: false, shuffle: false, repeat: 'off', err: '', token: 0,
     shuffleHist: [], seeking: false, res: null,
     history: LS.get('history', []) || [],
@@ -251,6 +300,8 @@
     var base = TV ? state.base : '';
     return base + '/stream?k=' + encodeURIComponent(state.key || '') + '&u=' + encodeURIComponent(res.url) + '&ua=' + encodeURIComponent(res.ua || '');
   }
+  /* Each player client gets its own fresh visitor id first (YouTube binds stream URLs to it),
+     then the player call. First client with a playable audio URL wins. */
   function resolveStream(videoId, cb) {
     var clients = RD.PLAYER_CLIENTS;
     var i = 0;
@@ -258,11 +309,14 @@
     function next() {
       if (i >= clients.length) { cb(lastErr || 'Kein Stream gefunden'); return; }
       var c = clients[i++];
-      proxyRequest(RD.playerRequest(c, videoId), function (res) {
-        if (res.error) { lastErr = res.error; next(); return; }
-        var pick = RD.pickAudio(res.body);
-        if (pick.error) { lastErr = pick.error; next(); return; }
-        cb(null, { url: pick.url, ua: c.ua, mime: pick.mime });
+      proxyRequest(RD.visitorRequest(c), function (vres) {
+        var vis = (!vres.error && vres.body) ? RD.parseVisitor(vres.body) : '';
+        proxyRequest(RD.playerRequest(c, videoId, vis), function (res) {
+          if (res.error) { lastErr = res.error; next(); return; }
+          var pick = RD.pickAudio(res.body, settings.quality);
+          if (pick.error) { lastErr = pick.error; next(); return; }
+          cb(null, { url: pick.url, ua: c.ua, mime: pick.mime, bitrate: pick.bitrate, client: c.name });
+        });
       });
     }
     next();
@@ -324,6 +378,7 @@
       }
       state.res = res;
       audio.src = streamUrl(res);
+      try { audio.playbackRate = parseFloat(settings.speed) || 1; } catch (e5) { /* ignore */ }
       try { audio.load(); } catch (e3) { /* ignore */ }
       var p = null;
       try { p = audio.play(); } catch (e4) { p = null; }
@@ -342,7 +397,7 @@
     var item = currentItem();
     if (!item) { toast('Noch kein Titel ausgewählt'); return; }
     if (state.resolving) return;
-    if (!audio.src) { loadCurrent(); return; }
+    if (!audio.src || state.err) { loadCurrent(); return; }
     if (audio.paused) {
       state.err = '';
       var p = null;
@@ -453,7 +508,10 @@
       var art = $('pl-art');
       if (item.thumb) { if (art.getAttribute('src') !== item.thumb) art.src = item.thumb; } else art.removeAttribute('src');
       var bg = $('pl-bg');
-      bg.style.backgroundImage = item.thumb ? 'url("' + item.thumb.replace(/"/g, '%22') + '")' : 'none';
+      var artUrl = item.thumb ? 'url("' + item.thumb.replace(/"/g, '%22') + '")' : 'none';
+      bg.style.backgroundImage = artUrl;
+      var pglow = $('pl-art-glow');
+      if (pglow) pglow.style.backgroundImage = artUrl;
       if (state.resolving) hint = 'Stream wird geladen …';
       else if (state.err) hint = state.err;
       else if (state.shuffle) hint = '';
@@ -547,11 +605,17 @@
     return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
   }
   function heroHtml(title, sub) {
+    var hi = title || (settings.greet === 'off' ? '' : greeting() + '.');
+    var showSub = sub && settings.date !== 'off';
     return '<div class="hero">' +
-      '<div class="hero-hi">' + esc(title || (greeting() + '.')) + '</div>' +
-      (sub ? '<div class="hero-date">' + esc(sub) + '</div>' : '') +
+      (hi ? '<div class="hero-hi">' + esc(hi) + '</div>' : '') +
+      (showSub ? '<div class="hero-date">' + esc(sub) + '</div>' : '') +
       (title ? '' : '<div class="hero-clock">' + clockHtml() + '</div>') +
       '</div>';
+  }
+  function accountSub() {
+    if (state.account.loggedIn) return 'YouTube Music' + (state.account.name ? ' · Angemeldet als ' + state.account.name : ' · Angemeldet');
+    return 'YouTube Music · ohne Werbung · Gastmodus';
   }
   function stateHtml(msg, act) {
     return '<div class="state">' + msg + (act ? '<div style="margin-top:16px"><button type="button" class="pillbtn accent foc" data-act="' + act + '">Erneut versuchen</button></div>' : '') + '</div>';
@@ -560,7 +624,7 @@
   /* ---------- home ---------- */
   function renderHome() {
     var el = $('scr-home');
-    var h = heroHtml('', 'YouTube Music · ohne Werbung, ohne Anmeldung');
+    var h = heroHtml('', accountSub());
     if (state.home.loading && !state.home.data) { el.innerHTML = h + skeletonHtml(); return; }
     if (state.home.error && !state.home.data) { el.innerHTML = h + stateHtml('Startseite konnte nicht geladen werden.<br>' + esc(state.home.error), 'retry-home'); return; }
     if (!state.home.data || !state.home.data.shelves.length) { el.innerHTML = h + stateHtml('<b>Keine Empfehlungen gefunden.</b><br>Nutze die Suche oder „Entdecken“.'); return; }
@@ -635,10 +699,42 @@
   }
 
   /* ---------- library ---------- */
+  var LIB_SECTIONS = [['songs', 'Gelikte Titel'], ['playlists', 'Playlists'], ['albums', 'Alben'], ['artists', 'Interpreten']];
+  function loadLibFeed(key) {
+    if (state.library.feeds[key] || state.library.loading[key]) return;
+    state.library.loading[key] = true;
+    loadBrowse(RD.LIBRARY[key], false, function (err, data) {
+      state.library.loading[key] = false;
+      if (!err && data) state.library.feeds[key] = data.shelves || [];
+      if (state.screen === 'library') { renderLibrary(); if (TV) tvFocusScreen(); }
+    });
+  }
   function renderLibrary() {
     var el = $('scr-library');
-    var h = '<div class="hero"><div class="hero-hi">Mediathek</div><div class="hero-date">' + state.history.length + ' zuletzt gehörte Titel</div></div>';
+    var acc = state.account;
+    var h = '<div class="hero"><div class="hero-hi">Mediathek</div><div class="hero-date">' +
+      (acc.loggedIn ? ('YouTube Music' + (acc.name ? ' · ' + esc(acc.name) : '') + ' · ' + state.history.length + ' zuletzt gehört') : (state.history.length + ' zuletzt gehörte Titel')) + '</div></div>';
     var html = '';
+    if (acc.loggedIn) {
+      for (var s = 0; s < LIB_SECTIONS.length; s++) {
+        var key = LIB_SECTIONS[s][0], label = LIB_SECTIONS[s][1];
+        var shelves = state.library.feeds[key];
+        if (shelves) {
+          for (var k = 0; k < shelves.length; k++) {
+            var sh = shelves[k];
+            if (!sh.items || !sh.items.length) continue;
+            html += shelvesHtml([{ title: k === 0 ? label : (sh.title || label), layout: sh.layout, items: sh.items }], label);
+          }
+        } else {
+          loadLibFeed(key);
+          html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">' + label + '</div></div><div class="state">Wird geladen …</div></div>';
+        }
+      }
+    } else {
+      html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">Deine YouTube-Musik</div></div><div class="lib-cards">' +
+        '<button type="button" class="lib-card foc" data-act="account"><span class="lib-ico">' + icon('user') + '</span><span><b>Mit YouTube Music anmelden</b><br><small>Gelikte Titel, eigene Playlists, Alben und Interpreten erscheinen hier.</small></span></button>' +
+        '</div></div>';
+    }
     html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">Zuletzt gehört</div></div>';
     if (!state.history.length) {
       html += '<div class="state">Noch nichts gehört. Starte einen Titel – er erscheint hier.</div>';
@@ -649,7 +745,8 @@
     }
     html += '</div>';
     html += '<div class="shelf"><div class="shelf-head"><div class="shelf-title">Anpassen</div></div><div class="lib-cards">' +
-      '<button type="button" class="lib-card foc" data-act="design"><span class="lib-ico">' + icon('gear') + '</span><span><b>Design</b><br><small>Hintergrund, Farbe, Glas, Ecken, Schrift, Bewegung</small></span></button>' +
+      (TV ? '' : '<button type="button" class="lib-card foc" data-act="account"><span class="lib-ico">' + icon('user') + '</span><span><b>Konto</b><br><small>' + (acc.loggedIn ? 'Angemeldet als ' + esc(acc.name || 'YouTube Music') : 'Mit YouTube Music anmelden') + '</small></span></button>') +
+      '<button type="button" class="lib-card foc" data-act="design"><span class="lib-ico">' + icon('gear') + '</span><span><b>Design & Einstellungen</b><br><small>Hintergrund, Farben, Schrift, Player, Klang und mehr</small></span></button>' +
       (TV ? '' : '<button type="button" class="lib-card foc" data-act="tv"><span class="lib-ico">' + icon('tv') + '</span><span><b>Fernseher</b><br><small>TV koppeln und TV-App installieren</small></span></button>') +
       '</div></div>';
     el.innerHTML = h + html;
@@ -768,19 +865,123 @@
   /* ---------- design sheet ---------- */
   function renderDesign() {
     var el = $('design-body');
-    var html = '<div class="opt-preview"><div class="opt-preview-art"></div><div class="opt-preview-meta"><div class="opt-preview-title">So sieht dein Design aus</div><div class="opt-preview-sub">' + esc(settings.bg) + ' · ' + esc(settings.accent) + ' · Glas ' + esc(settings.glass) + '</div></div></div>';
+    var html = '<div class="opt-preview"><div class="opt-preview-art"></div><div class="opt-preview-meta"><div class="opt-preview-title">So sieht dein Design aus</div><div class="opt-preview-sub">' + esc(settings.bg) + ' · ' + esc(settings.accent) + ' · Glas ' + esc(settings.glass) + ' · ' + esc(settings.typeface) + '</div></div></div>';
     for (var g = 0; g < DESIGN.length; g++) {
       var grp = DESIGN[g];
-      html += '<div class="opt-group"><div class="opt-label">' + esc(grp.label) + '</div><div class="chips">';
+      if (grp.section) { html += '<div class="opt-section">' + esc(grp.section) + '</div>'; continue; }
+      html += '<div class="opt-group" data-group="' + grp.key + '"><div class="opt-label">' + esc(grp.label) + '</div><div class="chips">';
       for (var o = 0; o < grp.opts.length; o++) {
         var val = grp.opts[o][0], lab = grp.opts[o][1];
         var sw = grp.swatch ? '<span class="swatch sw-' + grp.swatch + '-' + val + '"></span>' : '';
-        html += '<button type="button" class="chip foc' + (settings[grp.key] === val ? ' on' : '') + '" data-act="set-opt" data-group="' + grp.key + '" data-val="' + val + '">' + sw + esc(lab) + '</button>';
+        html += '<button type="button" class="chip foc' + (String(settings[grp.key]) === val ? ' on' : '') + '" data-act="set-opt" data-group="' + grp.key + '" data-val="' + val + '">' + sw + esc(lab) + '</button>';
       }
       html += '</div></div>';
     }
     html += '<button type="button" class="pillbtn dim opt-reset foc" data-act="reset-opts">Alles zurücksetzen</button>';
     el.innerHTML = html;
+  }
+
+  /* ---------- account (YouTube Music login; handled by the phone app) ---------- */
+  function refreshAccount(cb) {
+    if (TV) { if (cb) cb(); return; }
+    var M = nativeBridge();
+    if (!M || typeof M.loginStatus !== 'function') { if (cb) cb(); return; }
+    callNative('loginStatus', [], function (res) {
+      if (res && res.ok) { state.account.loggedIn = !!res.loggedIn; state.account.name = res.name || ''; }
+      if (cb) cb();
+    });
+  }
+  function afterAccountChange() {
+    state.cache = {};
+    state.home.data = null; state.home.error = ''; state.home.loading = false;
+    state.library = { feeds: {}, loading: {} };
+    if (state.screen === 'home') loadHome();
+    else if (state.screen === 'library') { renderLibrary(); if (TV) tvFocusScreen(); }
+  }
+  function accountStatus(msg, err) {
+    var el = $('acct-status-main') || $('acct-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'tv-status' + (err ? ' err' : '');
+  }
+  function renderAccount() {
+    var el = $('account-body');
+    if (!el) return;
+    var acc = state.account;
+    var html = '';
+    if (TV) {
+      html += '<div class="tv-card"><h3>' + (acc.loggedIn ? 'Angemeldet als ' + esc(acc.name || 'YouTube Music') : 'Anmeldung im Handy') + '</h3>' +
+        '<p>Der Fernseher nutzt die Anmeldung der Handy-App. Öffne auf dem Handy <b>RoomDeck Music</b>, tippe auf <b>Konto</b> und melde dich mit deinem YouTube-Music-Konto an. Danach erscheinen hier deine gelikten Titel und Playlists.</p>' +
+        '<p>Musik und Mediathek laufen dabei über das Handy im gleichen WLAN.</p></div>';
+      el.innerHTML = html;
+      return;
+    }
+    var M = nativeBridge();
+    if (!M || typeof M.loginStart !== 'function') {
+      html += '<div class="tv-card"><h3>Nur in der Handy-App</h3><p>Die Anmeldung bei YouTube Music funktioniert nur in der installierten RoomDeck-Music-App auf dem Android-Handy.</p></div>';
+      el.innerHTML = html;
+      return;
+    }
+    if (acc.loggedIn) {
+      html += '<div class="acct-card on"><div class="acct-badge">Angemeldet</div><div class="acct-name">' + esc(acc.name || 'YouTube Music') + '</div>' +
+        '<p>Deine gelikten Titel, Playlists, Alben und Interpreten erscheinen in der Mediathek. Startseite und Suche nutzen deinen YouTube-Music-Verlauf – ohne Werbung.</p>' +
+        '<div class="tv-col"><button type="button" class="pillbtn foc" data-act="account-logout">Abmelden</button></div>' +
+        '<p class="acct-note">Bleibt die Mediathek leer oder kommt ein Fehler, melde dich ab und neu an – Google erneuert Anmelde-Cookies regelmäßig.</p></div>';
+    } else {
+      html += '<div class="tv-card"><h3>Mit YouTube Music anmelden</h3>' +
+        '<p>Melde dich mit deinem Google-Konto an, das du für YouTube Music nutzt. RoomDeck Music zeigt danach deine <b>gelikten Titel, Playlists, Alben und Interpreten</b> und schlägt dir Musik passend zu deinem Geschmack vor.</p>' +
+        '<div class="tv-step"><span class="tv-num">1</span><span class="tv-steptext">Unten auf <b>Mit YouTube Music anmelden</b> tippen. Es öffnet sich die Google-Anmeldeseite.</span></div>' +
+        '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext">Mit deinem Google-Konto anmelden und alle Schritte bestätigen, bis wieder <b>music.youtube.com</b> erscheint.</span></div>' +
+        '<div class="tv-step"><span class="tv-num">3</span><span class="tv-steptext">Das Fenster schließt sich automatisch. Zurück in der App bist du angemeldet.</span></div>' +
+        '<div class="tv-col"><button type="button" class="btn-accent foc acct-main" data-act="account-login">' + icon('user') + 'Mit YouTube Music anmelden</button>' +
+        '<button type="button" class="btn-ghost foc" data-act="account-paste-toggle">Cookie einfügen (falls Login blockiert)</button></div>' +
+        '<div class="acct-paste" id="acct-paste"' + (acc.pasteOpen ? '' : ' style="display:none"') + '>' +
+        '<p>Am PC bei music.youtube.com anmelden, dort mit <b>F12 → Netzwerk</b> eine Anfrage an <span class="mono">youtubei</span> öffnen, in den Kopfzeilen den Wert von <b>cookie</b> kopieren (enthält <span class="mono">SAPISID</span> oder <span class="mono">__Secure-3PAPISID</span>) und hier einfügen.</p>' +
+        '<textarea id="acct-cookie" class="inp acct-ta foc" rows="3" placeholder="SAPISID=…; __Secure-3PAPISID=…; …" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>' +
+        '<div class="tv-col"><button type="button" class="btn-accent foc" data-act="account-paste-save">Cookie speichern</button></div>' +
+        '<div class="tv-status" id="acct-status"></div></div>' +
+        '<div class="tv-status" id="acct-status-main"></div></div>';
+      html += '<div class="acct-note"><b>Hinweis:</b> Die Anmeldung läuft in einem Fenster der App. Deine Zugangsdaten bleiben auf dem Handy gespeichert und werden nur für YouTube Music genutzt. Die Anmeldung ist für ein normales Google-Konto gedacht (keine Kinderkonten mit Elternaufsicht).</div>';
+    }
+    el.innerHTML = html;
+  }
+  function accountLoginStart() {
+    accountStatus('Anmeldefenster wird geöffnet …', false);
+    callNative('loginStart', [], function (res) {
+      if (res && res.ok && res.loggedIn) {
+        state.account.loggedIn = true; state.account.name = res.name || '';
+        afterAccountChange(); renderAccount();
+        toast('Angemeldet als ' + (res.name || 'YouTube Music'));
+      } else if (res && res.cancelled) {
+        accountStatus('Anmeldung abgebrochen.', true);
+      } else {
+        accountStatus('Anmeldung hat nicht geklappt: ' + ((res && res.error) || 'unbekannter Fehler') + '. Versuche es noch einmal oder nutze „Cookie einfügen“.', true);
+      }
+    });
+  }
+  function accountLogout() {
+    callNative('loginLogout', [], function () {
+      state.account.loggedIn = false; state.account.name = '';
+      afterAccountChange(); renderAccount();
+      toast('Abgemeldet');
+    });
+  }
+  function accountPasteSave() {
+    var ta = $('acct-cookie');
+    var text = ta ? String(ta.value || '').replace(/^\s+|\s+$/g, '') : '';
+    var st = $('acct-status');
+    if (!text) { if (st) { st.className = 'tv-status err'; st.textContent = 'Bitte den Cookie-Wert einfügen.'; } return; }
+    if (st) { st.className = 'tv-status'; st.textContent = 'Cookie wird geprüft …'; }
+    callNative('loginPaste', [text], function (res) {
+      if (res && res.ok && res.loggedIn) {
+        state.account.loggedIn = true; state.account.name = res.name || '';
+        afterAccountChange(); renderAccount();
+        toast('Angemeldet als ' + (res.name || 'YouTube Music'));
+      } else if (st) {
+        st.className = 'tv-status err';
+        st.textContent = 'Cookie nicht akzeptiert: ' + ((res && res.error) || 'unbekannter Fehler');
+      }
+    });
   }
 
   /* ---------- TV sheet (phone only) ---------- */
@@ -939,7 +1140,14 @@
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
       if (xhr.status === 200 && xhr.responseText) {
-        try { var j = JSON.parse(xhr.responseText); fin(!!(j && j.app === 'RoomDeck Music')); } catch (e2) { fin(false); }
+        try {
+          var j = JSON.parse(xhr.responseText);
+          if (j && j.app === 'RoomDeck Music') {
+            state.account.loggedIn = !!j.loggedIn;
+            state.account.name = j.name || '';
+            fin(true);
+          } else fin(false);
+        } catch (e2) { fin(false); }
       } else fin(false);
     };
     xhr.ontimeout = function () { fin(false); };
@@ -1003,9 +1211,11 @@
     $('player').className = 'overlay' + ((name === 'player' || (state.playLayer && name === 'queue')) ? ' on' : '');
     $('sheet-queue').className = 'sheet' + (name === 'queue' ? ' on' : '');
     $('sheet-design').className = 'sheet' + (name === 'design' ? ' on' : '');
+    $('sheet-account').className = 'sheet' + (name === 'account' ? ' on' : '');
     $('sheet-tv').className = 'sheet' + (name === 'tv' ? ' on' : '');
     if (name === 'player') updatePlayerUI();
     if (name === 'design') renderDesign();
+    if (name === 'account') renderAccount();
     if (name === 'tv') renderTvSheet();
     if (name === 'queue') renderQueue();
     if (TV) {
@@ -1027,6 +1237,7 @@
     $('player').className = 'overlay';
     $('sheet-queue').className = 'sheet';
     $('sheet-design').className = 'sheet';
+    $('sheet-account').className = 'sheet';
     $('sheet-tv').className = 'sheet';
     if (TV) { F.el = null; var fb = firstFocusable(activeRoot()); if (fb) setFocus(fb); }
   }
@@ -1079,7 +1290,7 @@
     return r.width > 2 && r.height > 2;
   }
   function activeRoot() {
-    var ids = ['sheet-design', 'sheet-queue', 'sheet-tv'];
+    var ids = ['sheet-design', 'sheet-account', 'sheet-queue', 'sheet-tv'];
     for (var i = 0; i < ids.length; i++) if ($(ids[i]).className.indexOf('on') >= 0) return $(ids[i]);
     if ($('pair').className.indexOf('on') >= 0) return $('pair');
     if ($('player').className.indexOf('on') >= 0) return $('player');
@@ -1214,6 +1425,16 @@
     if (act === 'queue') { openLayer('queue'); return; }
     if (act === 'close-sheet') { closeLayer(); return; }
     if (act === 'design') { openLayer('design'); return; }
+    if (act === 'account') { openLayer('account'); return; }
+    if (act === 'account-login') { accountLoginStart(); return; }
+    if (act === 'account-logout') { accountLogout(); return; }
+    if (act === 'account-paste-toggle') {
+      state.account.pasteOpen = !state.account.pasteOpen;
+      renderAccount();
+      if (state.account.pasteOpen) { var pacta = $('acct-cookie'); if (pacta) { try { pacta.focus(); } catch (eF) { /* ignore */ } } }
+      return;
+    }
+    if (act === 'account-paste-save') { accountPasteSave(); return; }
     if (act === 'tv') { openLayer('tv'); return; }
     if (act === 'retry-home') { loadHome(true); return; }
     if (act === 'retry-explore') { loadExplore(state.explore.tab, true); return; }
@@ -1232,7 +1453,11 @@
     }
     if (act === 'set-opt') {
       var grp = actEl.getAttribute('data-group'), val = actEl.getAttribute('data-val');
-      settings[grp] = val; LS.set('settings', settings); applySettings(); renderDesign();
+      settings[grp] = val; LS.set('settings', settings);
+      if (grp === 'sleep') setSleepTimer(val);
+      applySettings(); renderDesign();
+      if (grp === 'quality') toast(val === 'high' ? 'Klangqualität: Hoch' : (val === 'balanced' ? 'Klangqualität: Ausgewogen (128 kbit/s)' : 'Klangqualität: Sparsam (64 kbit/s)'));
+      if (grp === 'speed') toast('Geschwindigkeit: ' + (val === '1' ? 'Normal' : val.replace('.', ',') + '×'));
       if (TV) {
         var chips = $('design-body').querySelectorAll('.chip');
         for (var i = 0; i < chips.length; i++) if (chips[i].getAttribute('data-group') === grp && chips[i].getAttribute('data-val') === val) { F.el = null; setFocus(chips[i]); break; }
@@ -1241,6 +1466,7 @@
     }
     if (act === 'reset-opts') {
       for (var k in DESIGN_DEFAULT) if (Object.prototype.hasOwnProperty.call(DESIGN_DEFAULT, k)) settings[k] = DESIGN_DEFAULT[k];
+      setSleepTimer('off');
       LS.set('settings', settings); applySettings(); renderDesign();
       if (TV) { F.el = null; var ch = $('design-body').querySelector('.chip'); if (ch) setFocus(ch); }
       toast('Design zurückgesetzt');
@@ -1436,7 +1662,7 @@
     } else {
       var info = readInfo();
       if (info && info.version) state.key = info.key;
-      startApp();
+      refreshAccount(function () { startApp(); });
     }
     setInterval(function () { if (!TV) return; var ht = $('scr-home'); if (ht && state.screen === 'home') { var c = ht.querySelector('.hero-clock'); if (c) c.textContent = clockHtml(); } }, 20000);
   }
