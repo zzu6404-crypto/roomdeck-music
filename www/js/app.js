@@ -12,6 +12,26 @@
   var $ = function (id) { return document.getElementById(id); };
   var body = document.body;
 
+  var ACCENT_HEX = { mint: '#9cffd6', blue: '#8fb8ff', pink: '#ff9ecb', amber: '#ffd58a', violet: '#c7adff', red: '#ff9b8f', cyan: '#8fe8ff', lime: '#c6ff8f', orange: '#ffb27a', white: '#ffffff' };
+  var cssVarsOK = null;
+  /* Old Tizen TVs (2017, Chromium M47) have no CSS custom properties: the seek bar fill then
+     cannot come from var(--p) / var(--accent). paintSeek keeps the modern --p path and paints an
+     inline gradient only where CSS variables are missing. */
+  function paintSeek(seek, pct) {
+    if (!seek) return;
+    if (typeof pct !== 'number' || !isFinite(pct)) pct = 0;
+    if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
+    var v = pct + '%';
+    if (seek.style.setProperty) seek.style.setProperty('--p', v); else seek.setAttribute('style', '--p:' + v);
+    if (cssVarsOK === null) { try { cssVarsOK = !!(window.CSS && CSS.supports && CSS.supports('--rd', '0')); } catch (e) { cssVarsOK = false; } }
+    if (cssVarsOK) return;
+    var cls = ' ' + (body.className || '') + ' ';
+    var am = / acc-([a-z]+) /.exec(cls);
+    var accent = (am && ACCENT_HEX[am[1]]) || ACCENT_HEX.mint;
+    var track = / bg-pearl /.test(cls) ? 'rgba(0, 0, 0, .18)' : 'rgba(255, 255, 255, .22)';
+    seek.style.background = 'linear-gradient(to right, ' + accent + ' 0%, ' + accent + ' ' + v + ', ' + track + ' ' + v + ', ' + track + ' 100%)';
+  }
+
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -757,7 +777,7 @@
       var pos = Math.max(0, Math.min(1, audio.currentTime / dur));
       var seek = $('pl-seek');
       seek.value = Math.round(pos * 1000);
-      seek.style.setProperty ? seek.style.setProperty('--p', (pos * 100) + '%') : seek.setAttribute('style', '--p:' + (pos * 100) + '%');
+      paintSeek(seek, pos * 100);
       $('pl-cur').textContent = RD.fmtTime(audio.currentTime);
       $('pl-dur').textContent = RD.fmtTime(dur);
     }
@@ -1714,15 +1734,17 @@
       '<p class="mono">Handy-Adresse: ' + esc(base) + '</p></div>';
     html += '<div class="tv-card"><h3>2 · TV-App auf den Samsung-TV bringen</h3>' +
       '<div class="tv-step"><span class="tv-num">1</span><span class="tv-steptext">Am TV den <b>Entwicklermodus</b> einschalten: <b>Apps</b> öffnen, auf der Fernbedienung <b>1 · 2 · 3 · 4 · 5</b> drücken (bei älteren Modellen: Apps → Zahnrad → Entwicklermodus), Entwicklermodus auf <b>Ein</b> stellen und den TV neu starten.</span></div>' +
-      '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext"><b>Apps2Samsung</b> auf dem Handy öffnen. Noch nicht installiert? Dann lade den Helfer herunter und installiere ihn.</span></div>' +
+      '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext"><b>Apps2Samsung</b> auf dem Handy öffnen – am besten <b>3.3.3-beta</b> (ältere Versionen wie 3.3.1 scheitern beim Installieren). Noch nicht installiert? Dann lade den Helfer herunter und installiere ihn.</span></div>' +
+      (info.helperOutdated ? '<div class="tv-status err">Auf dem Handy ist Apps2Samsung ' + esc(info.helperVersion || '') + ' installiert. Bitte 3.3.3-beta laden (Knopf unten) und die alte Version ersetzen.</div>' : '') +
       '<div class="tv-col">' +
-      '<button type="button" class="pillbtn accent foc" data-act="tv-open-helper">' + icon('phone') + (info.helper ? 'Apps2Samsung öffnen' : 'Apps2Samsung herunterladen') + '</button>' +
+      '<button type="button" class="pillbtn accent foc" data-act="tv-open-helper">' + icon('phone') + (info.helper ? (info.helperOutdated ? 'Apps2Samsung aktualisieren' : 'Apps2Samsung öffnen') : 'Apps2Samsung herunterladen') + '</button>' +
       '<button type="button" class="pillbtn foc" data-act="tv-send">' + icon('tv') + 'TV-App an Apps2Samsung senden</button>' +
       '<button type="button" class="btn-ghost foc" data-act="tv-copy">' + icon('copy') + 'Adresse kopieren</button>' +
       '</div>' +
       '<div class="tv-status" id="tv-install-status"></div>' +
       '<p class="mono">' + esc(wgt) + '</p>' +
-      '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Zum Installieren der TV-App bleibt die App kurz geöffnet; beim Musik hören darfst du sie verlassen oder den Bildschirm ausschalten.</p></div>';
+      '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Zum Installieren der TV-App bleibt die App kurz geöffnet; beim Musik hören darfst du sie verlassen oder den Bildschirm ausschalten.</p>' +
+      '<p><b>Wichtig gegen Fehler 118:</b> Auf dem App-Blatt in Apps2Samsung <b>„Unter neuer Paket-ID installieren“ ausschalten</b>. Steht im Protokoll eine App-ID wie <span class="mono">ZO5f…</span> statt <span class="mono">roomdeckmusictv3</span>, war der Schalter an.</p></div>';
     html += '<div class="tv-card"><h3>3 · RoomDeck TV (Glas-Startbildschirm)</h3>' +
       '<p>Mit <b>RoomDeck TV</b> werden Musik-Player und synchroner Songtext zu Widgets auf dem Startbildschirm. Öffne RoomDeck TV auf dem Fernseher – der 6-stellige Code steht oben rechts. Gib ihn hier ein:</p>' +
       '<div class="tv-code"><input id="rdtv-code" class="inp foc" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC123"><button type="button" class="btn-accent foc" data-act="rdtv-connect">Verbinden</button></div>' +
@@ -1732,7 +1754,8 @@
       '<p>Meldet der Fernseher beim Aktualisieren <b>„Die installierte Kopie wurde mit einem anderen Zertifikat signiert“</b> (Dialog „RoomDeck-Music-TV ersetzen?“), ist das kein Fehler der App: Apps2Samsung signiert die TV-App für jeden Fernseher neu. Tippe im Dialog auf <b>Entfernen und installieren</b>.</p>' +
       '<div class="tv-step"><span class="tv-num">1</span><span class="tv-steptext">Im Dialog <b>Entfernen und installieren</b> wählen. Die alte Kopie und ihre Daten auf dem TV werden dabei gelöscht.</span></div>' +
       '<div class="tv-step"><span class="tv-num">2</span><span class="tv-steptext">Die TV-App installiert sich neu und zeigt wieder einen <b>6-stelligen Code</b>. Kopple den Fernseher oben unter <b>1 · Fernseher koppeln</b> erneut.</span></div>' +
-      '<div class="tv-step"><span class="tv-num">3</span><span class="tv-steptext">In Apps2Samsung unter <b>Einstellungen → Installieren</b> die Option <b>„Immer neues Zertifikat“</b> ausschalten. Dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.</span></div></div>';
+      '<div class="tv-step"><span class="tv-num">3</span><span class="tv-steptext">In Apps2Samsung unter <b>Einstellungen → Installieren</b> die Option <b>„Immer neues Zertifikat“</b> ausschalten. Dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.</span></div>' +
+      '<div class="tv-step"><span class="tv-num">4</span><span class="tv-steptext">Bleibt es bei <b>install failed[118]</b>: Zuerst Apps2Samsung auf <b>3.3.3-beta</b> aktualisieren, dann „Unter neuer Paket-ID installieren“ ausschalten, die alte Kopie am TV löschen und neu installieren.</span></div></div>';
     el.innerHTML = html;
   }
   function connectRoomTvFromInput() {
@@ -2324,7 +2347,7 @@
     var el = $('tv-install-status');
     callNative('openTvSource', [], function (res) {
       if (res && res.ok) {
-        if (el) { el.className = 'tv-status'; el.textContent = 'Apps2Samsung wurde mit der TV-App geöffnet. Tippe dort auf „Installieren“ und wähle deinen Samsung-TV.'; }
+        if (el) { el.className = 'tv-status'; el.textContent = 'Apps2Samsung wurde mit der TV-App geöffnet. Tippe dort auf „Installieren“, wähle deinen Samsung-TV und lasse „Unter neuer Paket-ID installieren“ aus.'; }
       } else {
         if (el) { el.className = 'tv-status err'; el.textContent = (res && res.error) || 'Apps2Samsung ist noch nicht installiert. Lade es zuerst herunter (Schritt 2).'; }
       }
@@ -2409,7 +2432,7 @@
       if (isFinite(audio.duration) && audio.duration > 0) {
         $('pl-cur').textContent = RD.fmtTime(p * audio.duration);
       }
-      if (seek.style.setProperty) seek.style.setProperty('--p', (p * 100) + '%');
+      paintSeek(seek, p * 100);
     }, false);
     seek.addEventListener('change', function () {
       state.seeking = false;

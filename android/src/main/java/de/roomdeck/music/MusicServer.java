@@ -356,7 +356,7 @@ public class MusicServer {
             if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
             JSONObject o = new JSONObject();
             o.put("app", APP_NAME);
-            o.put("version", "1.4.0");
+            o.put("version", "1.4.1");
             o.put("ok", true);
             o.put("loggedIn", YtAuth.isLoggedIn(ctx));
             o.put("name", YtAuth.isLoggedIn(ctx) ? YtAuth.name(ctx) : "");

@@ -7,9 +7,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -23,13 +20,16 @@ import android.os.SystemClock;
 import org.json.JSONObject;
 
 /**
- * RoomDeck Music 1.4.0 – makes the app behave like a real music app while it plays.
+ * RoomDeck Music 1.4.1 – makes the app behave like a real music app while it plays.
  *
  * The audio element lives in the WebView (same-origin /stream proxy). This foreground service keeps
  * the process alive while the screen is off or the app is in the background:
  *  - foreground notification with prev / play-pause / next / stop (media style)
  *  - MediaSession: lock screen and headset controls, now-playing metadata
- *  - partial wake lock + Wi-Fi lock while playing, audio focus (pauses on calls / other players)
+ *  - partial wake lock + Wi-Fi lock while playing. Audio focus stays with the WebView's <audio>
+ *    element. 1.4.0 requested AUDIOFOCUS_GAIN here as well; Android then sent LOSS to the
+ *    WebView audio, which paused every track right after play started (the "1 ms then stop" bug).
+ *    1.4.1 removed all audio-focus calls from this service.
  *  - keeps the RoomDeck TV link alive: JS reports the audio position here (Bridge.playback); every
  *    300 ms the service extrapolates it (respecting the playback rate) and writes a fresh /tvnow
  *    snapshot, even when WebView timers are throttled. Remote commands from the TV are polled and
@@ -61,12 +61,9 @@ public class PlaybackService extends Service {
     private String sub = "";
     private boolean foreground;
     private String lastNotifKey = "";
-    private boolean focusHeld;
-    private AudioFocusRequest focusRequest;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
-    private AudioManager audioManager;
     private NotificationManager nm;
     private MediaSession session;
     private HandlerThread loopThread;
@@ -138,7 +135,6 @@ public class PlaybackService extends Service {
             nm.createNotificationChannel(ch);
         } catch (Exception e) { /* ignore */ }
 
-        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RoomDeckMusic:playback");
@@ -199,7 +195,6 @@ public class PlaybackService extends Service {
         try { if (loop != null) loop.removeCallbacksAndMessages(null); } catch (Exception e) { /* ignore */ }
         try { if (loopThread != null) loopThread.quitSafely(); } catch (Exception e2) { /* ignore */ }
         releaseLocks();
-        abandonFocus();
         try {
             if (session != null) {
                 session.setActive(false);
@@ -238,7 +233,6 @@ public class PlaybackService extends Service {
             try { startForeground(NOTIF_ID, buildNotification()); foreground = true; } catch (Exception e) { /* ignore */ }
         }
         acquireLocks(isPlayingNow());
-        if (isPlayingNow()) requestFocus(); else abandonFocus();
         updateSessionAndNotification();
     }
 
@@ -277,34 +271,6 @@ public class PlaybackService extends Service {
     private void releaseLocks() {
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception e) { /* ignore */ }
         try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception e2) { /* ignore */ }
-    }
-
-    private void requestFocus() {
-        if (focusHeld || audioManager == null) return;
-        try {
-            AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build();
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() {
-                    @Override public void onAudioFocusChange(int change) {
-                        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                            MainActivity.dispatchMediaCmd("pause");
-                        }
-                    }
-                })
-                .build();
-            focusHeld = audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        } catch (Exception e) { focusHeld = false; }
-    }
-
-    private void abandonFocus() {
-        if (!focusHeld || audioManager == null) return;
-        try { if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest); } catch (Exception e) { /* ignore */ }
-        focusHeld = false;
-        focusRequest = null;
     }
 
     private void updateSessionAndNotification() {
@@ -410,7 +376,6 @@ public class PlaybackService extends Service {
 
     private void shutdown() {
         synchronized (lock) { active = false; playing = false; }
-        abandonFocus();
         releaseLocks();
         try {
             if (session != null) {

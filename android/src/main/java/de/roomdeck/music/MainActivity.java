@@ -46,7 +46,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.4.0";
+    private static final String VERSION = "1.4.1";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     /* 3.3.3-beta fixes the wrong signature when installing under a new package id (install failed[118]). */
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.3-beta/Apps2Samsung-v3.3.3-beta-android.apk";
@@ -230,6 +230,29 @@ public class MainActivity extends Activity {
     private boolean isHelperInstalled() {
         try {
             return getPackageManager().getLaunchIntentForPackage(HELPER_PACKAGE) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String helperVersion() {
+        try {
+            return getPackageManager().getPackageInfo(HELPER_PACKAGE, 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Apps2Samsung older than 3.3.3: re-signing a renamed package broke in 3.3.1 (fixed in 3.3.3-beta). */
+    private boolean isHelperOutdated() {
+        String v = helperVersion();
+        if (v == null || v.length() == 0) return false;
+        try {
+            String[] p = v.split("[^0-9]+");
+            int major = p.length > 0 && p[0].length() > 0 ? Integer.parseInt(p[0]) : 0;
+            int minor = p.length > 1 && p[1].length() > 0 ? Integer.parseInt(p[1]) : 0;
+            int patch = p.length > 2 && p[2].length() > 0 ? Integer.parseInt(p[2]) : 0;
+            return major < 3 || (major == 3 && (minor < 3 || (minor == 3 && patch < 3)));
         } catch (Exception e) {
             return false;
         }
@@ -422,6 +445,8 @@ public class MainActivity extends Activity {
                 o.put("key", server.getKey());
                 o.put("version", VERSION);
                 o.put("helper", isHelperInstalled());
+                o.put("helperVersion", helperVersion());
+                o.put("helperOutdated", isHelperOutdated());
             } catch (Exception e) { /* ignore */ }
             return o.toString();
         }

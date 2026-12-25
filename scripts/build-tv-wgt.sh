@@ -17,7 +17,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/css" "$STAGE/js"
 cp tv/config.xml "$STAGE/config.xml"
 cp tv/icon.png "$STAGE/icon.png"
-cp www/css/app.css "$STAGE/css/app.css"
+# The TV build gets static CSS: 2017 Samsung TVs (Tizen 3.0 / Chromium M47, e.g. UE55M6399) have
+# no CSS custom properties, while the phone WebView shares the themed app.css.
+python3 scripts/tv-css.py www/css/app.css "$STAGE/css/app.css"
 cp www/js/core.js "$STAGE/js/core.js"
 cp www/js/app.js "$STAGE/js/app.js"
 python3 - "$ROOT/www/index.html" "$STAGE/index.html" <<'PY'
@@ -63,6 +65,8 @@ with zipfile.ZipFile(out) as z:
     assert "config.xml" in names and "index.html" in names, "config.xml must sit at the ZIP root"
     if "RD_TV = true" not in z.read("index.html").decode("utf-8"):
         sys.exit("TV flag missing in index.html")
+    if "var(--" in z.read("css/app.css").decode("utf-8"):
+        sys.exit("TV css still uses CSS variables (unsupported on Tizen 3.0 / Chromium M47)")
     bad = z.testzip()
     if bad:
         sys.exit("Corrupt entry: " + bad)
