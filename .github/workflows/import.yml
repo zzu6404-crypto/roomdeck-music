@@ -1,0 +1,73 @@
+name: import
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Payload-Seite oder direkte ZIP-URL"
+        required: true
+      sha:
+        description: "Payload SHA-256"
+        required: true
+      tag:
+        description: "Release-Tag"
+        required: true
+      title:
+        description: "Release-Titel"
+        required: true
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Payload laden und pruefen
+        env:
+          URL: ${{ inputs.url }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          DL="$URL"
+          case "$URL" in
+            *"/dl/"*) ;;
+            *) DL="$(curl -fsSL -A "$UA" "$URL" | grep -oE 'https://tmpfiles\.org/dl/[^"]+' | head -1)" ;;
+          esac
+          echo "Download: $DL"
+          test -n "$DL"
+          curl -fsSL -A "$UA" "$DL" -o /tmp/payload.zip
+          ls -la /tmp/payload.zip
+          echo "$SHA  /tmp/payload.zip" | sha256sum -c -
+          rm -rf /tmp/p && mkdir -p /tmp/p
+          unzip -q /tmp/payload.zip -d /tmp/p
+          ls -la /tmp/p
+      - name: Quellen uebernehmen
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          cp -a /tmp/p/src/. .
+          git config user.name "RoomDeck Release"
+          git config user.email "roomdeck-release@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Keine Quell-Aenderungen"
+          else
+            git commit -m "Quellstand $TAG"
+            git push origin HEAD:main
+          fi
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" /tmp/p/dist/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file /tmp/p/notes.md --latest
+          else
+            gh release create "$TAG" /tmp/p/dist/* --title "$TITLE" --notes-file /tmp/p/notes.md --latest
+          fi
