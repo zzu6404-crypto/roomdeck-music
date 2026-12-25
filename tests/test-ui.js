@@ -32,9 +32,9 @@ function makeWav(seconds, freq) {
   for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * freq * i) / sr) * 6000), 44 + i * 2);
   return buf;
 }
-const WAV = makeWav(8, 330);
+const WAV = makeWav(30, 330);
 
-const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0, tvNow: '', tvCmds: [], tvLive: '', tvLiveAt: 0, tvLiveGets: 0, tvCtrl: [], tvCtrlPosts: 0, tvCtrlGets: 0, fakeTv: null, lyricsTimedOff: false, timedLyricsCalls: 0 };
+const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0, tvNow: '', tvCmds: [], tvLive: '', tvLiveAt: 0, tvLiveGets: 0, tvCtrl: [], tvCtrlPosts: 0, tvCtrlGets: 0, fakeTv: null, lyricsTimedOff: false, timedLyricsCalls: 0, lyricsNone: false, lrclibCalls: 0 };
 
 function mockProxy(env) {
   const url = env.url || '';
@@ -78,6 +78,7 @@ function mockProxy(env) {
   }
   if (url.indexOf('/youtubei/v1/next') >= 0) {
     if (String(body.playlistId || '').indexOf('RDAMVM') === 0) return { status: 200, body: RADIO };
+    if (state.lyricsNone) return { status: 200, body: {} };
     return { status: 200, body: NEXTFX };
   }
   if (url.indexOf('/youtubei/v1/visitor_id') >= 0) {
@@ -105,6 +106,7 @@ function mockProxy(env) {
       status: 200,
       body: {
         playabilityStatus: { status: 'OK' },
+        videoDetails: { lengthSeconds: '20' },
         streamingData: { adaptiveFormats: [
           { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130677, itag: 140, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=audio140' },
           { mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 48000, itag: 139, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=audio139' },
@@ -112,6 +114,12 @@ function mockProxy(env) {
         ] }
       }
     };
+  }
+  if (url.indexOf('lrclib.net/api/get') >= 0 || url.indexOf('lrclib.net/api/search') >= 0) {
+    state.lrclibCalls++;
+    const rec = { id: 7, trackName: 'Snowman', artistName: 'Sia', albumName: 'Everyday Is Christmas', duration: 166, instrumental: false,
+      syncedLyrics: '[00:01.00] LRCLIB Zeile eins\n[00:03.00] LRCLIB Zeile zwei\n[00:20.00] LRCLIB letzte Zeile', plainLyrics: 'LRCLIB Zeile eins\nLRCLIB Zeile zwei' };
+    return { status: 200, body: url.indexOf('/api/get') >= 0 ? rec : [rec] };
   }
   return { status: 404, body: '{"error":"unknown mock url"}' };
 }
@@ -313,6 +321,7 @@ async function phoneFlow(browser, base) {
   check('player shows the first track of the collection', firstTitle.length > 3, firstTitle);
   const audioState = await page.evaluate(() => { const a = document.getElementById('audio'); return { t: a.currentTime, d: a.duration, paused: a.paused, src: a.getAttribute('src') || '' }; });
   check('audio element is really playing through /stream', audioState.t > 0.25 && audioState.d > 5 && !audioState.paused, JSON.stringify(audioState));
+  check('phone shows the real track length from the player response (0:20), not the media pipeline value (0:30)', (await page.textContent('#pl-dur')) === '0:20' && Math.abs(audioState.d - 30) < 1, (await page.textContent('#pl-dur')) + ' / audio.duration ' + audioState.d);
   check('stream URL points at the same-origin proxy with the resolved googlevideo URL', audioState.src.indexOf('/stream?') === 0 && audioState.src.indexOf('googlevideo.com') > 0, audioState.src.slice(0, 80));
   check('stream resolution asks for a visitor id per client and falls back to IOS_PRODUCER', state.visitorCalls.some((v) => /^VISIONOS 1\.04\|2$/.test(v)) && state.playerCalls.some((p) => /^VISIONOS 1\.04 vis$/.test(p)) && state.playerCalls.some((p) => /^IOS_PRODUCER 0\.147\.945 vis$/.test(p)), state.visitorCalls.join(',') + ' || ' + state.playerCalls.join(','));
   check('audio uses the highest AAC stream (itag 140) from the resolved url', /audio140/.test(audioState.src), audioState.src.slice(0, 140));
@@ -362,6 +371,19 @@ async function phoneFlow(browser, base) {
   await sleep(200);
   check('closing lyrics returns to the player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
 
+  // LRCLIB fallback: YouTube offers no lyrics at all → timed lines come from LRCLIB /api/get
+  state.lyricsNone = true;
+  await page.click('#player [data-act="next"]');
+  await page.waitForFunction((prev) => document.getElementById('pl-title').textContent !== prev && document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', firstTitle, { timeout: 15000 });
+  await page.click('#player [data-act="lyrics"]');
+  await page.waitForSelector('#sheet-lyrics.on .lyr-line', { timeout: 10000 });
+  const lrcLines = await page.$$eval('#sheet-lyrics .lyr-line', (els) => els.map((e) => e.textContent));
+  check('without any YouTube lyrics the sheet falls back to timed LRCLIB lines', lrcLines.length === 3 && lrcLines[0].indexOf('LRCLIB Zeile eins') >= 0 && (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LRCLIB' && state.lrclibCalls >= 1, JSON.stringify({ lines: lrcLines, calls: state.lrclibCalls }));
+  state.lyricsNone = false;
+  await page.click('#sheet-lyrics [data-act="close-sheet"]');
+  await sleep(200);
+  check('closing the LRCLIB lyrics returns to the player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
+
   // (phone -> TV hand-off and the two-way TV link are checked in the "TV sync" section below)
 
   // next (timed lyrics switched off in the mock: the sheet must fall back to plain text)
@@ -385,7 +407,7 @@ async function phoneFlow(browser, base) {
   check('queue lists all 99 tracks and marks the current one', (await page.$$eval('#sheet-queue .q-item', (els) => els.length)) === 99 && (await page.$$eval('#sheet-queue .q-item.now', (els) => els.length)) === 1);
   await sleep(350);
   await page.screenshot({ path: path.join(SCREENS, 'phone-queue.png') });
-  await page.click('#sheet-queue .q-item[data-it="2"]');
+  await page.click('#sheet-queue .q-item[data-it="3"]');
   await page.waitForFunction((prev) => document.getElementById('pl-title').textContent !== prev && document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', secondTitle, { timeout: 15000 });
   const thirdTitle = await page.textContent('#pl-title');
   check('picking a queue row jumps to that track', thirdTitle !== secondTitle, thirdTitle);
@@ -399,11 +421,11 @@ async function phoneFlow(browser, base) {
   await page.click('#queue-body [data-act="q-up"][data-it="1"]');
   const q2 = await qTitles();
   check('queue rows move up again', JSON.stringify(q2) === JSON.stringify(q0), q2.slice(0, 3).join(' | '));
-  await page.click('#queue-body [data-act="q-nextmove"][data-it="4"]');
+  await page.click('#queue-body [data-act="q-nextmove"][data-it="5"]');
   await sleep(120);
   const q3 = await qTitles();
-  check('„Als Nächstes“ moves a track right behind the current one', q3[3] === q0[4] && (await page.textContent('#toast')).indexOf('Als Nächstes') >= 0, q3.slice(0, 5).join(' | '));
-  await page.click('#queue-body [data-act="q-down"][data-it="3"]');
+  check('„Als Nächstes“ moves a track right behind the current one', q3[4] === q0[5] && q3[3] === q0[3] && q3[5] === q0[4] && (await page.textContent('#toast')).indexOf('Als Nächstes') >= 0, q3.slice(0, 6).join(' | '));
+  await page.click('#queue-body [data-act="q-down"][data-it="4"]');
   const q4 = await qTitles();
   check('queue order can be restored after play-next', JSON.stringify(q4) === JSON.stringify(q0), q4.slice(0, 5).join(' | '));
   check('queue sheet also lists the recent history', (await page.textContent('#queue-body .q-sep')) === 'Zuletzt gespielt' && (await page.$$eval('#queue-body .q-hist-row', (els) => els.length)) >= 3);
@@ -812,7 +834,7 @@ async function tvFlow(browser, base, ntfyPost) {
   console.log('\n== TV (eigene TV-App, 1920×1080, Fernbedienung) ==');
   // fresh sync state for the TV run
   state.tvNow = ''; state.tvState = ''; state.tvLive = ''; state.tvLiveAt = 0; state.tvCtrl.length = 0; state.tvCmds.length = 0;
-  state.timedLyricsCalls = 0; state.lyricsTimedOff = false; state.ntfy = {}; state.searchCalls = []; state.browseCalls = [];
+  state.timedLyricsCalls = 0; state.lyricsTimedOff = false; state.lyricsNone = false; state.lrclibCalls = 0; state.ntfy = {}; state.searchCalls = []; state.browseCalls = [];
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   await stubImages(ctx, base);
   const page = await ctx.newPage();
@@ -897,6 +919,7 @@ async function tvFlow(browser, base, ntfyPost) {
   await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused && a.currentTime >= 1.2; }, null, { timeout: 15000 });
   const adopted = await page.evaluate(() => { const a = document.getElementById('audio'); return { t: a.currentTime, d: a.duration, paused: a.paused, src: a.getAttribute('src') || '' }; });
   check('TV plays the handed-off track from the same position through the phone stream proxy', adopted.t >= 1.2 && adopted.d > 5 && !adopted.paused && adopted.src.indexOf('/stream?') > 0, JSON.stringify(adopted));
+  check('TV shows the real track length (0:20) although the media pipeline reports 30 s', (await page.textContent('#pl-dur')) === '0:20' && Math.abs(adopted.d - 30) < 1, (await page.textContent('#pl-dur')) + ' / audio.duration ' + adopted.d);
   const liveAuto = await waitLive((j) => j.active === true && j.item && j.item.title === 'Auto Titel' && j.playing === true && j.pos >= 1 && Array.isArray(j.queue) && j.queue.length === 3, 5000);
   check('TV posts its live state to the phone (/tvlive: title, playing, position, queue)', liveAuto, JSON.stringify({ t: (tvLiveObj().item || {}).title, q: (tvLiveObj().queue || []).length, playing: tvLiveObj().playing }));
   const artInfo = await page.evaluate(() => { const i = document.querySelector('#pl-art-wrap img'); return i ? { src: i.getAttribute('src'), w: Math.round(i.getBoundingClientRect().width) } : null; });

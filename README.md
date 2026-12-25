@@ -4,7 +4,7 @@
 
 Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem YouTube-Music-Konto an und siehst dann deine gelikten Titel, Playlists, Alben und Interpreten. Das Handy holt Musik und Streams über einen eingebauten lokalen Server und spielt sie auf dem Handy oder – im gleichen WLAN – auf dem Fernseher ab.
 
-**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.5.0.apk` (Handy) und `RoomDeck-Music-TV-1.5.0.wgt` (TV, steckt zusätzlich in der Handy-App).
+**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.5.1.apk` (Handy) und `RoomDeck-Music-TV-1.5.1.wgt` (TV, steckt zusätzlich in der Handy-App).
 
 | Handy | Fernseher |
 | --- | --- |
@@ -14,6 +14,14 @@ Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem Yo
 | ![Design & Einstellungen](docs/screens/phone-design.png) | ![TV-Player](docs/screens/tv-player.png) |
 
 Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`phone-search-suggest.png`), Suche mit Filtern (`phone-search.png`), Warteschlange mit Werkzeugen und Verlauf (`phone-queue-tools.png`), Hell-Theme (`phone-home-light.png`), Rosé-Theme (`phone-home-rose.png`) sowie vom Fernseher Kopplung (`tv-pair.png`), Sammlung (`tv-collection.png`), Suche (`tv-search.png`), Entdecken (`tv-explore.png`), Mediathek (`tv-library.png`) und Warteschlange (`tv-queue.png`).
+
+## Was neu ist in 1.5.1
+
+- **Songtext repariert – auf Handy und TV:** Die zeitgestempelten Zeilen kommen jetzt über eine abgespeckte Anfrage an YouTube Music (`X-Goog-FieldMask`, Antwort rund **8 KB statt 640 KB**), damit die Übergabe an die WebView nicht mehr an der großen Antwort scheitert. Drei App-Kennungen (ANDROID_MUSIC 7.21.50 und 7.27.52, IOS_MUSIC 7.04.2) werden nacheinander probiert; scheitert die zeitgestempelte Abfrage, kommt Klartext von YouTube Music. Zusätzlich fragt die App als unabhängige Quelle **LRCLIB** (`/api/get`, dann ohne Album, dann `/api/search`) und zeigt zeitgestempelte oder reine Zeilen mit Quelle „LRCLIB“ an. Die Songtext-Logik steckt jetzt an einer Stelle (`www/js/core.js`, `RD.fetchLyrics`) und wird von beiden Apps benutzt; `lrclib.net` ist im Server erlaubt. Der Kopf im Handy-Sheet nennt die tatsächliche Quelle (YouTube Music oder LRCLIB).
+- **Kein „10 Sekunden“-Song mehr am TV (und am Handy):** Die echte Länge kommt aus der Player-Antwort von YouTube (`videoDetails.lengthSeconds`, ersatzweise `approxDurationMs`) und vor dem Auflösen aus der Zeile („Interpret • Album • 4:56“). Meldet der TV-Player eine stark abweichende Länge (z. B. 10 s bei einem 4:56-Song), gilt die bekannte Länge – für Anzeige, Fortschritt, Spulen, Songtext-Sprung und die Musik-Widgets von RoomDeck TV.
+- **Nebenbei:** `parseBoot` liest auch `EOM_VISITOR_DATA`; die Testattrappe liefert jetzt eine echte Player-Länge (20 s) zu einem 30-s-Testton, damit der Unterschied auffällt; `tests/test-core.js` 55 Prüfungen, `tests/test-ui.js` 168 Prüfungen.
+- RoomDeck Music 1.5.1 (versionCode 11), RoomDeck Music TV 1.5.1 (Paket `roomdeckmt`, App-ID `roomdeckmt.home` unverändert).
+- **Ehrliche Grenze:** Die Ursache auf deinem Gerät (zu große Antwort bzw. abgelehnte App-Kennung) ist aus der Sandbox nicht reproduzierbar; die Live-Abfragen aus der Sandbox liefern 49 zeitgestempelte Zeilen für „Hello“ (7 734 Bytes) und 63 LRCLIB-Zeilen (34 414 Bytes). Auf echtem Handy/TV lief 1.5.1 noch nicht.
 
 ## Was neu ist in 1.5.0
 

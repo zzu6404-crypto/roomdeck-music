@@ -1,4 +1,4 @@
-/* RoomDeck Music TV 1.5.0 – eigene Fernseher-Oberflaeche (1920x1080, Fernbedienung).
+/* RoomDeck Music TV 1.5.1 – eigene Fernseher-Oberflaeche (1920x1080, Fernbedienung).
    ES5 und statisches CSS (kein fetch/Promise, keine CSS-Variablen) fuer Tizen 2.4 WebKit
    und Tizen 3.0 / Chromium M47. Nutzt www/js/core.js (RD.*) und den lokalen Server der
    RoomDeck-Music-Handy-App:
@@ -79,7 +79,7 @@
     account: { loggedIn: false, name: '' },
     history: LS.get('history', []) || [],
     queue: [], index: -1, shuffle: false, repeat: 'off', shuffleHist: [],
-    playing: false, resolving: false, err: '', res: null, token: 0, stopped: true, pendingSeek: null, pendingAuto: false,
+    playing: false, resolving: false, err: '', res: null, token: 0, stopped: true, pendingSeek: null, pendingAuto: false, streamDur: 0,
     layer: null,
     lyrics: { videoId: '', title: '', sub: '', loading: false, error: '', text: '', source: '', lines: [], timed: false, seq: 0, active: -1 },
     lyricsCache: {}
@@ -215,7 +215,7 @@
           if (res.error) { lastErr = res.error; next(); return; }
           var pick = RD.pickAudio(res.body, quality);
           if (pick.error) { lastErr = pick.error; next(); return; }
-          cb(null, { url: pick.url, ua: c.ua, mime: pick.mime, bitrate: pick.bitrate, client: c.name });
+          cb(null, { url: pick.url, ua: c.ua, mime: pick.mime, bitrate: pick.bitrate, client: c.name, durMs: pick.durationMs || 0 });
         });
       });
     }
@@ -933,6 +933,14 @@
 
   /* ---------- audio player ---------- */
   function currentItem() { return (state.index >= 0 && state.index < state.queue.length) ? state.queue[state.index] : null; }
+  /* Tizen's media pipeline sometimes reports a wrong audio.duration (e.g. 10 s) while the stream
+     plays on. The player response (videoDetails.lengthSeconds) is authoritative; use it then. */
+  function mediaDuration() {
+    var d = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    var k = Number(state.streamDur) || 0;
+    if (k > 0 && (!d || Math.abs(d - k) > 3)) return k;
+    return d || k;
+  }
   function isLocalActive() {
     return !!currentItem() && !state.stopped && !state.err && (!!state.resolving || !!audio.src);
   }
@@ -975,6 +983,7 @@
     var token = ++state.token;
     state.resolving = true; state.err = ''; state.res = null; state.playing = false; state.stopped = false;
     state.pendingAuto = !!autoStart;
+    state.streamDur = RD.itemDurationSec(item);
     try { audio.pause(); } catch (e) { /* ignore */ }
     try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
     saveHistory(item);
@@ -993,6 +1002,7 @@
         return;
       }
       state.res = res;
+      if (res.durMs > 0) state.streamDur = res.durMs / 1000;
       audio.src = streamUrl(res);
       try { audio.playbackRate = 1; } catch (e5) { /* ignore */ }
       try { audio.load(); } catch (e3) { /* ignore */ }
@@ -1061,7 +1071,7 @@
   function stopPlayback() {
     if (!currentItem() && !audio.src) return;
     state.token++;
-    state.resolving = false; state.playing = false; state.err = ''; state.stopped = true; state.pendingSeek = null;
+    state.resolving = false; state.playing = false; state.err = ''; state.stopped = true; state.pendingSeek = null; state.streamDur = 0;
     try { audio.pause(); } catch (e) { /* ignore */ }
     try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
     updatePlayerUI(); updatePlayerProgress(); renderNowBar();
@@ -1081,8 +1091,8 @@
   }
   function seekBy(delta) {
     if (!audio.src || state.resolving) return;
-    var dur = audio.duration;
-    if (!isFinite(dur) || dur <= 0) return;
+    var dur = mediaDuration();
+    if (dur <= 0) return;
     var t = Math.max(0, Math.min(dur - 1, (audio.currentTime || 0) + delta));
     try { audio.currentTime = t; } catch (e) { /* ignore */ }
     updatePlayerProgress(); lyricsSync(false); pushLive(true);
@@ -1110,9 +1120,12 @@
     }, false);
     audio.addEventListener('seeked', function () { updatePlayerProgress(); if (state.layer === 'lyrics') lyricsSync(true); pushLive(true); }, false);
     audio.addEventListener('loadedmetadata', function () {
-      if (state.pendingSeek !== null && state.pendingSeek !== undefined && isFinite(audio.duration) && audio.duration > 0) {
-        try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, audio.duration - 1)); } catch (e) { /* ignore */ }
-        state.pendingSeek = null;
+      if (state.pendingSeek !== null && state.pendingSeek !== undefined) {
+        var md = mediaDuration();
+        if (md > 0) {
+          try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, md - 1)); } catch (e) { /* ignore */ }
+          state.pendingSeek = null;
+        }
       }
       state.pendingAuto = false;
       updatePlayerProgress();
@@ -1131,23 +1144,7 @@
   /* ---------- lyrics ---------- */
   function fetchLyrics(item, cb) {
     ensureBoot(function (e, boot) {
-      proxyRequest(RD.lyricsNextRequest(boot, item.videoId), function (res) {
-        if (res.error) { cb({ error: res.error }); return; }
-        var bid = RD.parseLyricsBrowseId(res.body);
-        if (!bid) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
-        proxyRequest(RD.timedLyricsRequest(boot, bid), function (res2) {
-          if (!res2.error) {
-            var t = RD.parseTimedLyrics(res2.body);
-            if (t.lines.length) { cb({ lines: t.lines, source: t.source, text: t.text }); return; }
-          }
-          proxyRequest(RD.lyricsBrowseRequest(boot, bid), function (res3) {
-            if (res3.error) { cb({ error: res3.error }); return; }
-            var l = RD.parseLyrics(res3.body);
-            if (!l.text) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
-            cb({ lines: [], source: l.source, text: l.text });
-          });
-        });
-      });
+      RD.fetchLyrics(boot, item, proxyRequest, { durationSec: state.streamDur || RD.itemDurationSec(item) }, cb);
     });
   }
   function ensureLyrics(item) {
@@ -1312,7 +1309,7 @@
   function jumpLyric(i) {
     var l = state.lyrics;
     if (!l.lines || i < 0 || i >= l.lines.length) return;
-    if (!audio.src || !isFinite(audio.duration) || audio.duration <= 0) { toast('Titel lädt noch'); return; }
+    if (!audio.src || mediaDuration() <= 0) { toast('Titel lädt noch'); return; }
     try { audio.currentTime = l.lines[i].s / 1000; } catch (e) { /* ignore */ }
     lyricsSync(true);
     updatePlayerProgress();
@@ -1404,7 +1401,7 @@
       if ($('pl-dur')) $('pl-dur').textContent = '0:00';
       return;
     }
-    var dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    var dur = mediaDuration();
     var pos = audio.currentTime || 0;
     var p = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
     fill.style.width = (p * 100).toFixed(2) + '%';
@@ -1453,7 +1450,7 @@
     if (barSig.indexOf('local|') === 0) {
       var it = currentItem();
       if (!it) return;
-      var pos = audio.currentTime || 0, dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+      var pos = audio.currentTime || 0, dur = mediaDuration();
       var pe = $('nb-pos'); if (pe) pe.textContent = RD.fmtTime(pos) + (dur > 0 ? ' / ' + RD.fmtTime(dur) : '');
       var pi = $('nb-play-ico'); if (pi) setIcon(pi, state.playing ? 'pause' : 'play');
     } else if (barSig.indexOf('phone|') === 0) {
@@ -1575,7 +1572,7 @@
       return { v: 1, ts: Date.now(), active: false, playing: false, pos: 0, dur: 0, rate: 1, item: null, queue: [], index: -1, shuffle: false, repeat: 'off', lyricsState: 'idle', lyrics: null };
     }
     var ly = lyricsForHandoff();
-    var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
+    var dur = Math.round(mediaDuration() * 100) / 100;
     return {
       v: 1, ts: Date.now(), active: true, playing: !!(state.playing && !audio.paused && !!audio.src),
       pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur, rate: 1,

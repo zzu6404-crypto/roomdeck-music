@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-    id="https://github.com/zzu6404-crypto/roomdeck-music/tv3" version="1.5.0" viewmodes="maximized">
+    id="https://github.com/zzu6404-crypto/roomdeck-music/tv3" version="1.5.1" viewmodes="maximized">
   <tizen:application id="roomdeckmt.home" package="roomdeckmt" required_version="2.4"/>
   <content src="index.html"/>
   <name>RoomDeckMusicTV</name>

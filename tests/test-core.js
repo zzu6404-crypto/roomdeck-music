@@ -402,8 +402,159 @@ ok('parseTimedLyrics on plain or empty responses gives no lines', () => {
   assert.deepStrictEqual(RD.parseTimedLyrics({}), { lines: [], source: '', text: '' });
   assert.deepStrictEqual(RD.parseTimedLyrics(null), { lines: [], source: '', text: '' });
 });
+ok('timedLyricsRequest sends the field mask and several app clients are available', () => {
+  const boot = fx('boot.json');
+  const req = RD.timedLyricsRequest(boot, 'MPLYt_test');
+  assert.strictEqual(req.headers['X-Goog-FieldMask'], RD.TIMED_MASK);
+  assert.ok(req.headers['X-Goog-FieldMask'].indexOf('timedLyricsModel.lyricsData') > 0);
+  assert.strictEqual(req.body.context.client.clientName, 'ANDROID_MUSIC');
+  assert.strictEqual(req.body.context.client.clientVersion, '7.21.50');
+  assert.strictEqual(req.body.browseId, 'MPLYt_test');
+  assert.ok(RD.LYRICS_CLIENTS.length >= 3);
+  const ios = RD.timedLyricsRequest(boot, 'MPLYt_test', RD.LYRICS_CLIENTS[2]);
+  assert.strictEqual(ios.body.context.client.clientName, 'IOS_MUSIC');
+  assert.strictEqual(ios.headers['X-Goog-FieldMask'], RD.TIMED_MASK);
+  assert.strictEqual(ios.body.context.client.androidSdkVersion, undefined);
+});
+ok('parseBoot also reads EOM_VISITOR_DATA when VISITOR_DATA is missing', () => {
+  const b = RD.parseBoot('<script>{"INNERTUBE_CLIENT_VERSION":"1.20261213.16.00","EOM_VISITOR_DATA":"CgsEOM123"}</script>');
+  assert.strictEqual(b.vis, 'CgsEOM123');
+});
+
+console.log('LRCLIB + shared lyrics pipeline');
+ok('parseLrc reads timestamps, multiple stamps per line, metadata and instrumental lines', () => {
+  const r = RD.parseLrc('[ar:Adele]\n[00:06.21] Hello, it\'s me\n[00:11.9] Line two\n[00:20.00][01:20.00] Chorus\n[00:25.00] ♪\n[00:30.00] ♪\n');
+  assert.strictEqual(r.lines.length, 5);
+  assert.deepStrictEqual(r.lines[0], { t: "Hello, it's me", s: 6210, e: 11900 });
+  assert.strictEqual(r.lines[1].s, 11900);
+  assert.strictEqual(r.lines[2].t, 'Chorus');
+  assert.deepStrictEqual(r.lines[3], { t: '♪', s: 25000, e: 80000 });
+  assert.strictEqual(r.lines[4].s, 80000);
+  assert.strictEqual(r.lines[4].e, 86000);
+  assert.strictEqual(r.text, "Hello, it's me\nLine two\nChorus\nChorus");
+  assert.deepStrictEqual(RD.parseLrc(''), { lines: [], text: '' });
+});
+ok('parseLrclibResult picks the best title/artist/duration hit and prefers timed lines', () => {
+  const list = [
+    { trackName: 'Goodbye', artistName: 'Cover Band', duration: 210, plainLyrics: 'falsch' },
+    { trackName: 'Hello', artistName: 'Adele', albumName: '25', duration: 295.4, syncedLyrics: '[00:05.00] Hello\n[00:10.00] From the other side', plainLyrics: 'Hello plain' },
+    { trackName: 'Hello', artistName: 'Adele', albumName: '25', duration: 296, plainLyrics: 'Hello plain' }
+  ];
+  const r = RD.parseLrclibResult(list, { title: 'Hello', artist: 'Adele', durationSec: 296 });
+  assert.strictEqual(r.lines.length, 2);
+  assert.strictEqual(r.lines[1].t, 'From the other side');
+  assert.strictEqual(r.source, 'Quelle: LRCLIB');
+  assert.strictEqual(r.text, 'Hello\nFrom the other side');
+  const none = RD.parseLrclibResult(list, { title: 'Other Song', artist: 'Nobody', durationSec: 100 });
+  assert.deepStrictEqual(none.lines, []);
+  assert.strictEqual(none.text, '');
+});
+ok('item helpers read artist, album and duration from the sub line', () => {
+  const it = { title: 'Hello', sub: 'Adele • 25 • 4:56' };
+  assert.strictEqual(RD.itemArtist(it), 'Adele');
+  assert.strictEqual(RD.itemAlbum(it), '25');
+  assert.strictEqual(RD.itemDurationSec(it), 296);
+  assert.strictEqual(RD.itemArtist({ sub: 'Titel • Sia • 3:12' }), 'Sia');
+  assert.strictEqual(RD.itemAlbum({ sub: 'Titel • Sia • 3:12' }), '');
+  assert.strictEqual(RD.itemDurationSec({ sub: 'Sia • Everyday Is Christmas • 1:02:03' }), 3723);
+});
+ok('fetchLyrics: timed YouTube lines win and LRCLIB is not asked', () => {
+  const reqs = []; let result = null;
+  const request = (req, cb) => {
+    reqs.push(req);
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 200, body: fx('next.json') });
+    if (req.url.indexOf('music.youtube.com/youtubei/v1/browse') >= 0) return cb({ status: 200, body: fx('lyrics-timed.json') });
+    return cb({ status: 404, error: 'unerwartet' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Snowman', sub: 'Sia • Everyday Is Christmas • 2:46' }, request, { durationSec: 166 }, (r) => { result = r; });
+  assert.ok(result && result.lines.length >= 30 && result.source === 'Quelle: LyricFind');
+  assert.strictEqual(reqs[1].headers['X-Goog-FieldMask'], RD.TIMED_MASK);
+  assert.ok(!reqs.some((r) => r.url.indexOf('lrclib') >= 0));
+});
+ok('fetchLyrics: retired timed clients (HTTP 400) fall back to YouTube plain text', () => {
+  const reqs = []; let result = null;
+  const request = (req, cb) => {
+    reqs.push(req);
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 200, body: fx('next.json') });
+    if (req.headers && req.headers['X-Goog-FieldMask']) return cb({ status: 400, error: 'HTTP 400' });
+    if (req.url.indexOf('music.youtube.com/youtubei/v1/browse') >= 0) return cb({ status: 200, body: fx('lyrics.json') });
+    return cb({ status: 404, error: 'unerwartet' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Snowman', sub: 'Sia • 2:46' }, request, {}, (r) => { result = r; });
+  assert.strictEqual(result.lines.length, 0);
+  assert.ok(result.text.indexOf("Don't cry, snowman") >= 0);
+  assert.strictEqual(result.source, 'Quelle: LyricFind');
+  assert.strictEqual(reqs.filter((r) => r.headers && r.headers['X-Goog-FieldMask']).length, RD.LYRICS_CLIENTS.length);
+});
+ok('fetchLyrics: no YouTube lyrics → LRCLIB /api/get (small answer) supplies timed lines', () => {
+  const reqs = []; let result = null;
+  const lr = { id: 1, trackName: 'Snowman', artistName: 'Sia', albumName: 'Everyday Is Christmas', duration: 166, syncedLyrics: '[00:01.00] Schneemann Zeile\n[00:03.50] Zweite Zeile', plainLyrics: 'Schneemann Zeile\nZweite Zeile' };
+  const request = (req, cb) => {
+    reqs.push(req);
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 200, body: {} });
+    if (req.url.indexOf('lrclib.net/api/get') >= 0) return cb({ status: 200, body: lr });
+    return cb({ status: 500, error: 'unerwartet' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Snowman', sub: 'Sia • Everyday Is Christmas • 2:46' }, request, {}, (r) => { result = r; });
+  assert.strictEqual(result.lines.length, 2);
+  assert.strictEqual(result.lines[0].t, 'Schneemann Zeile');
+  assert.strictEqual(result.lines[0].s, 1000);
+  assert.strictEqual(result.lines[0].e, 3500);
+  assert.strictEqual(result.source, 'Quelle: LRCLIB');
+  assert.ok(reqs[1].url.indexOf('lrclib.net/api/get') >= 0 && reqs[1].url.indexOf('track_name=Snowman') >= 0 && reqs[1].url.indexOf('duration=166') >= 0);
+});
+ok('fetchLyrics: LRCLIB /get 404 falls back to /search', () => {
+  const reqs = []; let result = null;
+  const lr = { trackName: 'Snowman', artistName: 'Sia', duration: 166, plainLyrics: 'Nur Text\nZweite Zeile', syncedLyrics: null };
+  const request = (req, cb) => {
+    reqs.push(req);
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 200, body: {} });
+    if (req.url.indexOf('lrclib.net/api/get') >= 0) return cb({ status: 404, error: 'Not Found' });
+    if (req.url.indexOf('lrclib.net/api/search') >= 0) return cb({ status: 200, body: [lr] });
+    return cb({ status: 500, error: 'unerwartet' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Snowman', sub: 'Sia • Everyday Is Christmas • 2:46' }, request, {}, (r) => { result = r; });
+  assert.strictEqual(result.lines.length, 0);
+  assert.strictEqual(result.text, 'Nur Text\nZweite Zeile');
+  assert.ok(reqs.some((r) => r.url.indexOf('lrclib.net/api/search') >= 0));
+});
+ok('fetchLyrics: when YouTube and LRCLIB are unreachable the error stays retryable (no none flag)', () => {
+  let result = null;
+  const request = (req, cb) => {
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 0, error: 'Zeitüberschreitung' });
+    return cb({ status: 0, error: 'offline' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Snowman', sub: 'Sia • 2:46' }, request, {}, (r) => { result = r; });
+  assert.ok(result && result.error && !result.none);
+});
+ok('fetchLyrics: definitive no-lyrics answer from YouTube and LRCLIB sets none', () => {
+  let result = null;
+  const request = (req, cb) => {
+    if (req.url.indexOf('/youtubei/v1/next') >= 0) return cb({ status: 200, body: {} });
+    if (req.url.indexOf('lrclib.net/api/get') >= 0) return cb({ status: 404, error: 'Not Found' });
+    if (req.url.indexOf('lrclib.net/api/search') >= 0) return cb({ status: 200, body: [] });
+    return cb({ status: 500, error: 'unerwartet' });
+  };
+  RD.fetchLyrics(fx('boot.json'), { videoId: 'vid-x', title: 'Nur Instrumental', sub: 'Jemand • 1:30' }, request, {}, (r) => { result = r; });
+  assert.strictEqual(result.none, true);
+  assert.ok(result.error.indexOf('keinen Songtext') >= 0);
+});
 
 console.log('helpers');
+ok('pickAudio also returns the real track length from the player response', () => {
+  const j = {
+    playabilityStatus: { status: 'OK' }, videoDetails: { lengthSeconds: '295' },
+    streamingData: { adaptiveFormats: [
+      { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130000, itag: 140, url: 'https://rr1---sn-x.googlevideo.com/videoplayback?id=a', approxDurationMs: '295100' }
+    ] }
+  };
+  const p = RD.pickAudio(j, 'high');
+  assert.strictEqual(p.url.indexOf('googlevideo.com') > 0, true);
+  assert.strictEqual(p.durationMs, 295000);
+  delete j.videoDetails;
+  assert.strictEqual(RD.pickAudio(j, 'high').durationMs, 295100);
+  assert.strictEqual(RD.isAllowedApiUrl('https://lrclib.net/api/search?q=test'), true);
+});
 ok('allowlists', () => {
   assert.ok(RD.isAllowedApiUrl('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false'));
   assert.ok(RD.isAllowedApiUrl('https://www.youtube.com/youtubei/v1/player'));

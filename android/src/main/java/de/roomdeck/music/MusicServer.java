@@ -175,7 +175,7 @@ public class MusicServer {
     public static boolean isAllowedApiUrl(String url) {
         if (url == null || !url.toLowerCase(Locale.US).startsWith("https://")) return false;
         String h = hostOf(url);
-        return h.equals("music.youtube.com") || h.equals("www.youtube.com") || h.equals("youtubei.googleapis.com");
+        return h.equals("music.youtube.com") || h.equals("www.youtube.com") || h.equals("youtubei.googleapis.com") || h.equals("lrclib.net") || h.equals("www.lrclib.net");
     }
 
     public static boolean isAllowedMediaUrl(String url) {

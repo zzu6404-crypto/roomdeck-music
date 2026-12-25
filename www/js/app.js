@@ -206,7 +206,7 @@
     library: { feeds: {}, loading: {} },
     account: { loggedIn: false, name: '', pasteOpen: false },
     queue: [], index: -1, playing: false, resolving: false, shuffle: false, repeat: 'off', err: '', token: 0,
-    shuffleHist: [], seeking: false, res: null,
+    shuffleHist: [], seeking: false, res: null, streamDur: 0,
     history: LS.get('history', []) || [],
     searchTimer: null
   };
@@ -376,7 +376,7 @@
             if (res.error) { lastErr = res.error; next(); return; }
             var pick = RD.pickAudio(res.body, quality);
             if (pick.error) { lastErr = pick.error; next(); return; }
-            cb(null, { url: pick.url, ua: c.ua, mime: pick.mime, bitrate: pick.bitrate, client: c.name });
+            cb(null, { url: pick.url, ua: c.ua, mime: pick.mime, bitrate: pick.bitrate, client: c.name, durMs: pick.durationMs || 0 });
           });
         });
       }
@@ -386,6 +386,15 @@
 
   /* ---------- player ---------- */
   var audio = $('audio');
+
+  /* The real track length from the player response (or the list row) beats a bogus
+     audio.duration – some TV/WebView media pipelines report a wrong value (e.g. 10 s). */
+  function mediaDuration() {
+    var d = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    var k = Number(state.streamDur) || 0;
+    if (k > 0 && (!d || Math.abs(d - k) > 3)) return k;
+    return d || k;
+  }
 
   /* ---------- 1.4.0: background playback + TV push (phone only) ----------
      The WebView keeps playing audio in the background while PlaybackService holds a foreground
@@ -404,7 +413,7 @@
     pbLast = now;
     var it = currentItem();
     var act = playbackActive();
-    var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
+    var dur = Math.round(mediaDuration() * 100) / 100;
     var msg = {
       active: act, playing: act && !audio.paused && !!audio.src,
       pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur,
@@ -476,8 +485,8 @@
   function fadeTick() {
     var secs = parseInt(settings.xfade, 10) || 0;
     if (secs <= 0 || state.seeking || state.resolving || state.repeat === 'one') return;
-    var dur = audio.duration;
-    if (!isFinite(dur) || dur <= 0 || audio.paused) return;
+    var dur = mediaDuration();
+    if (dur <= 0 || audio.paused) return;
     var rem = dur - audio.currentTime;
     if (rem > 0 && rem <= secs) setVolume(rem / secs);
     else if (!fadeTimer && audio.volume < 1) setVolume(1);
@@ -522,6 +531,7 @@
     if (!TV && state.tv.mode) leaveTvForLocal();
     var token = ++state.token;
     state.resolving = true; state.err = ''; state.res = null;
+    state.streamDur = RD.itemDurationSec(item);
     try { audio.pause(); } catch (e) { /* ignore */ }
     try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
     saveHistory(item);
@@ -545,6 +555,7 @@
         return;
       }
       state.res = res;
+      if (res.durMs > 0) state.streamDur = res.durMs / 1000;
       audio.src = streamUrl(res);
       try { audio.playbackRate = parseFloat(settings.speed) || 1; } catch (e5) { /* ignore */ }
       try { audio.load(); } catch (e3) { /* ignore */ }
@@ -850,8 +861,8 @@
       }
       return;
     }
-    var dur = audio.duration;
-    if (!isFinite(dur) || dur <= 0) { $('pl-dur').textContent = '0:00'; return; }
+    var dur = mediaDuration();
+    if (dur <= 0) { $('pl-dur').textContent = '0:00'; return; }
     if (!state.seeking) {
       var pos = Math.max(0, Math.min(1, audio.currentTime / dur));
       var seek = $('pl-seek');
@@ -1339,23 +1350,7 @@
   /* ---------- lyrics: time-synced lines from YouTube Music (ANDROID_MUSIC browse) with plain text fallback ---------- */
   function fetchLyrics(item, cb) {
     ensureBoot(function (e, boot) {
-      proxyRequest(RD.lyricsNextRequest(boot, item.videoId), function (res) {
-        if (res.error) { cb({ error: res.error }); return; }
-        var bid = RD.parseLyricsBrowseId(res.body);
-        if (!bid) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
-        proxyRequest(RD.timedLyricsRequest(boot, bid), function (res2) {
-          if (!res2.error) {
-            var t = RD.parseTimedLyrics(res2.body);
-            if (t.lines.length) { cb({ lines: t.lines, source: t.source, text: t.text }); return; }
-          }
-          proxyRequest(RD.lyricsBrowseRequest(boot, bid), function (res3) {
-            if (res3.error) { cb({ error: res3.error }); return; }
-            var l = RD.parseLyrics(res3.body);
-            if (!l.text) { cb({ error: 'Für diesen Titel gibt es keinen Songtext.', none: true }); return; }
-            cb({ lines: [], source: l.source, text: l.text });
-          });
-        });
-      });
+      RD.fetchLyrics(boot, item, proxyRequest, { durationSec: state.streamDur || RD.itemDurationSec(item) }, cb);
     });
   }
   /* Cache per videoId (shared by the lyrics sheet and the RoomDeck-TV push). */
@@ -1416,6 +1411,13 @@
     var el = $('lyrics-body');
     if (!el) return;
     var l = state.lyrics;
+    var subEl = $('lyrics-sub');
+    if (subEl) {
+      var isLr = /LRCLIB/i.test(l.source || '');
+      if (l.lines && l.lines.length) subEl.textContent = 'Synchron aus ' + (isLr ? 'LRCLIB' : 'YouTube Music') + ' · die aktuelle Zeile leuchtet auf';
+      else if (l.text) subEl.textContent = 'Text aus ' + (isLr ? 'LRCLIB' : 'YouTube Music') + ' · ohne Zeitmarken';
+      else subEl.textContent = 'Zum aktuellen Titel';
+    }
     if (!l.videoId) { el.innerHTML = '<div class="state">Kein Titel ausgewählt.</div>'; return; }
     var html = '<div class="lyr-head"><div class="lyr-title">' + esc(l.title) + '</div><div class="lyr-sub">' + esc(l.sub) + '</div></div>';
     if (l.loading) html += '<div class="state">Songtext wird geladen …</div>';
@@ -1434,7 +1436,7 @@
       state.lyrics.active = -1;
     } else {
       html += '<div class="lyr-text">' + esc(l.text).replace(/\n/g, '<br>') + '</div>' +
-        '<div class="lyr-note">Für diesen Titel liefert YouTube Music keine Zeitmarken – der Text läuft ohne Hervorhebung.</div>' +
+        '<div class="lyr-note">Für diesen Titel gibt es keine Zeitmarken – der Text läuft ohne Hervorhebung.</div>' +
         (l.source ? '<div class="lyr-src">' + esc(l.source) + '</div>' : '');
     }
     el.innerHTML = html;
@@ -1527,7 +1529,7 @@
     }
     var item = currentItem();
     if (!item || !playbackActive()) return { v: 1, ts: Date.now(), active: false, playing: false, pos: 0, dur: 0, rate: 1, item: null, lyricsState: 'idle', lyrics: null };
-    var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
+    var dur = Math.round(mediaDuration() * 100) / 100;
     var ly = tvLyricsState(item);
     return {
       v: 1, ts: Date.now(), active: true, playing: !audio.paused && !!audio.src,
@@ -1866,7 +1868,7 @@
   function enterTvPending(p) {
     silenceLocalForTv();
     state.tv.mode = true; state.tv.pending = true; state.tv.pendingAt = Date.now();
-    var dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    var dur = mediaDuration();
     state.tv.live = { active: true, playing: true, pos: p.pos, dur: dur, rate: parseFloat(settings.speed) || 1,
       item: p.item, queue: p.queue || [], index: p.index, shuffle: !!p.shuffle, repeat: p.repeat || 'off', lyricsState: 'loading', lyrics: null };
     state.tv.liveAt = Date.now();
@@ -2850,9 +2852,8 @@
         paintSeek(seek, p * 100);
         return;
       }
-      if (isFinite(audio.duration) && audio.duration > 0) {
-        $('pl-cur').textContent = RD.fmtTime(p * audio.duration);
-      }
+      var sd = mediaDuration();
+      if (sd > 0) $('pl-cur').textContent = RD.fmtTime(p * sd);
       paintSeek(seek, p * 100);
     }, false);
     seek.addEventListener('change', function () {
@@ -2868,8 +2869,9 @@
         }
         return;
       }
-      if (isFinite(audio.duration) && audio.duration > 0) {
-        try { audio.currentTime = p * audio.duration; } catch (e) { /* ignore */ }
+      var sd2 = mediaDuration();
+      if (sd2 > 0) {
+        try { audio.currentTime = p * sd2; } catch (e) { /* ignore */ }
         updateProgress(); lyricsSync();
       }
     }, false);
@@ -2889,9 +2891,12 @@
     audio.addEventListener('seeked', function () { reportPlayback(true); pushTvStateSoon(); }, false);
     audio.addEventListener('ratechange', function () { reportPlayback(true); pushTvStateSoon(); }, false);
     audio.addEventListener('loadedmetadata', function () {
-      if (state.pendingSeek !== null && state.pendingSeek !== undefined && isFinite(audio.duration) && audio.duration > 0) {
-        try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, audio.duration - 1)); } catch (e) { /* ignore */ }
-        state.pendingSeek = null;
+      if (state.pendingSeek !== null && state.pendingSeek !== undefined) {
+        var md = mediaDuration();
+        if (md > 0) {
+          try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, md - 1)); } catch (e) { /* ignore */ }
+          state.pendingSeek = null;
+        }
       }
       updateProgress();
       reportPlayback(true); pushTvStateSoon();
