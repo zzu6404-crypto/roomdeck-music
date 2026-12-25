@@ -4,7 +4,7 @@
 
 Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem YouTube-Music-Konto an und siehst dann deine gelikten Titel, Playlists, Alben und Interpreten. Das Handy holt Musik und Streams über einen eingebauten lokalen Server und spielt sie auf dem Handy oder – im gleichen WLAN – auf dem Fernseher ab.
 
-**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.5.1.apk` (Handy) und `RoomDeck-Music-TV-1.5.1.wgt` (TV, steckt zusätzlich in der Handy-App).
+**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.5.2.apk` (Handy) und `RoomDeck-Music-TV-1.5.2.wgt` (TV, steckt zusätzlich in der Handy-App).
 
 | Handy | Fernseher |
 | --- | --- |
@@ -14,6 +14,13 @@ Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem Yo
 | ![Design & Einstellungen](docs/screens/phone-design.png) | ![TV-Player](docs/screens/tv-player.png) |
 
 Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`phone-search-suggest.png`), Suche mit Filtern (`phone-search.png`), Warteschlange mit Werkzeugen und Verlauf (`phone-queue-tools.png`), Hell-Theme (`phone-home-light.png`), Rosé-Theme (`phone-home-rose.png`) sowie vom Fernseher Kopplung (`tv-pair.png`), Sammlung (`tv-collection.png`), Suche (`tv-search.png`), Entdecken (`tv-explore.png`), Mediathek (`tv-library.png`) und Warteschlange (`tv-queue.png`).
+
+## Was neu ist in 1.5.2
+
+- **Uhr am Fernseher bleibt nicht mehr stehen (RoomDeck Music TV 1.5.2):** Die Uhr liest jetzt die TV-Zeit über die Tizen-Zeit-API (`tizen.time.getCurrentDateTime()`) statt über `new Date()` – auf Tizen-Fernsehern kann `new Date()` nach dem Standby oder bei falscher Zeitzone danebenliegen oder stehenbleiben. Der Timer ist jetzt eine Kette aus einzelnen `setTimeout`-Aufrufen, die nach jedem Tick neu startet; jede Fernbedienungstaste, das Zurückkehren in die App, Fokus/Pageshow, ein Zeit- oder Zeitzonenwechsel am TV und ein Watchdog (alle 3 s) starten sie sofort neu. Steht `tizen.time` nicht zur Verfügung, gilt weiter `new Date()`. Die große Uhr der Startseite und die Uhr in der Kopfzeile werden beide aktualisiert; ein Fehler in einem Frame stoppt die Kette nicht.
+- **Sonst unverändert:** Die Handy-App enthält denselben Code wie 1.5.1 (Version 1.5.2, versionCode 12); neu ist die TV-App im Paket.
+- **Geprüft:** `scratch/clock-check.js` (Headless-Chromium mit nachgebildeter Tizen-Zeit) 18/18 für RoomDeck TV 3.2.1 und Music TV 1.5.2; Musik-Tests 55 + 168, Root-Tests 185 weiter grün.
+- **Ehrliche Grenze:** Kein echter Fernseher. Ob die Uhr auf deinem Tizen-3.0-Gerät nach Standby durchläuft, zeigt erst das Gerät.
 
 ## Was neu ist in 1.5.1
 

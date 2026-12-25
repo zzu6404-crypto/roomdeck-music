@@ -1,4 +1,4 @@
-/* RoomDeck Music TV 1.5.1 – eigene Fernseher-Oberflaeche (1920x1080, Fernbedienung).
+/* RoomDeck Music TV 1.5.2 – eigene Fernseher-Oberflaeche (1920x1080, Fernbedienung).
    ES5 und statisches CSS (kein fetch/Promise, keine CSS-Variablen) fuer Tizen 2.4 WebKit
    und Tizen 3.0 / Chromium M47. Nutzt www/js/core.js (RD.*) und den lokalen Server der
    RoomDeck-Music-Handy-App:
@@ -6,7 +6,8 @@
      /ping?k=   Kopplung + Kontostatus   /tvnow?k=         Handy spielt gerade
      /tvstate?k= Uebergabe Handy -> TV   /tvcmd?k=         Fernbedienung Handy -> TV
      /tvlive?k=  TV-Stand -> Handy       /tvnowcmd?k=      RoomDeck-TV-Befehle (nicht hier)
-*/
+   1.5.2: clock from tizen.time (TV local time) + self-restarting timer with kicks on resume,
+   focus and key press (a clock that stalled after standby/TV off-on keeps running). */
 (function () {
   'use strict';
   var RD = window.RD;
@@ -90,7 +91,7 @@
     tvnowBusy: false, phone: null, phoneAt: 0,
     cmdBusy: false,
     liveBusy: false, liveWasActive: false, lastLiveAt: 0,
-    pollTvStateAt: 0, pollTvCmdAt: 0
+    pollTvStateAt: 0, pollTvCmdAt: 0, uiAt: 0
   };
   var pair = { active: false, code: '', since: 0, timer: null, polling: false };
   var F = { el: null };
@@ -453,8 +454,19 @@
   function stateHtml(msg, act) {
     return '<div class="state">' + msg + (act ? '<div style="margin-top:26px"><button type="button" class="btn foc" data-act="' + act + '">Erneut versuchen</button></div>' : '') + '</div>';
   }
+  /* 1.5.2: On Tizen TVs new Date() can show another time than the TV (timezone) and can stall
+     after standby/resume. tizen.time is the TV's own local time (Tizen TV Time API, built in). */
+  function nowCal() {
+    try {
+      if (window.tizen && tizen.time && typeof tizen.time.getCurrentDateTime === 'function') {
+        var tz = tizen.time.getCurrentDateTime();
+        if (tz && typeof tz.getHours === 'function' && typeof tz.getMinutes === 'function') return tz;
+      }
+    } catch (e) { /* fall back to Date */ }
+    return new Date();
+  }
   function greeting() {
-    var h = new Date().getHours();
+    var h = nowCal().getHours();
     if (h < 5) return 'Gute Nacht.';
     if (h < 11) return 'Guten Morgen.';
     if (h < 14) return 'Hallo.';
@@ -462,7 +474,7 @@
     if (h < 23) return 'Guten Abend.';
     return 'Gute Nacht.';
   }
-  function clockStr() { var d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function clockStr() { var d = nowCal(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
   function accountSub() {
     if (state.account.loggedIn) return 'YouTube Music' + (state.account.name ? ' · Angemeldet als ' + state.account.name : ' · Angemeldet');
     return 'YouTube Music · Gastmodus';
@@ -1719,15 +1731,39 @@ auto-adopted (they still show the OK banner). */
     setInterval(pollTvCmd, 600);
     pollTvState(); pollTvNow(); pollTvCmd();
   }
-  function tickUi() {
+  function paintClock() {
     var t = clockStr();
     var c = $('clock'); if (c && c.textContent !== t) c.textContent = t;
     var hc = $('homeClock'); if (hc && hc.textContent !== t) hc.textContent = t;
+  }
+  function tickUi() {
+    sync.uiAt = Date.now();
+    paintClock();
     if (sync.phone && Date.now() - sync.phoneAt > 6500) { sync.phone = null; renderNowBar(); }
     if (sync.handoff && Date.now() - sync.handoffAt > 12000) { sync.handoff = null; sync.handoffAt = 0; renderNowBar(); }
     if (state.layer === 'lyrics') lyricsSync(false);
     if (state.layer === 'player') updatePlayerProgress();
     updateNowBarDynamic();
+  }
+  /* 1.5.2: fresh setTimeout per tick instead of a long-lived interval; resume, focus, any remote
+     key and a watchdog restart the chain, and one bad frame never stops it. */
+  var uiTimer = null;
+  function uiSoon(ms) {
+    if (uiTimer) { clearTimeout(uiTimer); uiTimer = null; }
+    uiTimer = setTimeout(uiLoop, ms);
+  }
+  function uiLoop() {
+    uiTimer = null;
+    try { tickUi(); } catch (e) { /* keep ticking */ }
+    uiTimer = setTimeout(uiLoop, 250);
+  }
+  function uiKick() {
+    paintClock();
+    sync.uiAt = Date.now();
+    uiSoon(250);
+  }
+  function uiWatch() {
+    if (Date.now() - (sync.uiAt || 0) > 3000) uiKick();
   }
 
   /* ---------- events ---------- */
@@ -1860,7 +1896,20 @@ auto-adopted (they still show the OK banner). */
     buildSearchStatic();
     showPair('<div class="pair-wrap"><div class="pair-badge">RoomDeck Music TV</div><div class="pair-h">Verbinde …</div><div class="pair-wait"><span class="spinner"></span>Einen Moment</div></div>');
     bind();
-    setInterval(tickUi, 250);
+    tickUi();
+    uiSoon(250);
+    window.addEventListener('focus', uiKick, false);
+    window.addEventListener('pageshow', uiKick, false);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) uiKick(); }, false);
+    document.addEventListener('webkitvisibilitychange', function () { if (!document.hidden) uiKick(); }, false);
+    document.addEventListener('keydown', uiKick, true);
+    setInterval(uiWatch, 3000);
+    try {
+      if (window.tizen && tizen.time) {
+        if (typeof tizen.time.setDateTimeChangeListener === 'function') tizen.time.setDateTimeChangeListener(function () { uiKick(); });
+        if (typeof tizen.time.setTimezoneChangeListener === 'function') tizen.time.setTimezoneChangeListener(function () { uiKick(); });
+      }
+    } catch (e) { /* Time API not available */ }
     setInterval(function () { pushLive(false); }, 800);
     var pr = LS.get('pair', null);
     if (pr && pr.base && pr.key) {
