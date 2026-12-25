@@ -219,6 +219,7 @@ function startServer() {
             'openHelper: function (cbId) { window.__helperOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'downloadHelper: function (cbId) { window.__helperOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
             'openTvSource: function (cbId) { window.__tvSourceOpened = true; window.__rdNative(cbId, JSON.stringify({ ok: true })); },' +
+            'playback: function (j) { (window.__pb || (window.__pb = [])).push(JSON.parse(j)); },' +
             'copy: function (t) { window.__copied = t; return true; },' +
             'setTheme: function (t) { window.__theme = t; }' +
             '};</script>\n';
@@ -303,6 +304,11 @@ async function phoneFlow(browser, base) {
   check('stream resolution asks for a visitor id per client and falls back to IOS_PRODUCER', state.visitorCalls.some((v) => /^VISIONOS 1\.04\|2$/.test(v)) && state.playerCalls.some((p) => /^VISIONOS 1\.04 vis$/.test(p)) && state.playerCalls.some((p) => /^IOS_PRODUCER 0\.147\.945 vis$/.test(p)), state.visitorCalls.join(',') + ' || ' + state.playerCalls.join(','));
   check('audio uses the highest AAC stream (itag 140) from the resolved url', /audio140/.test(audioState.src), audioState.src.slice(0, 140));
   check('mini player mirrors the current track', (await page.textContent('#mini-title')) === firstTitle);
+  await sleep(500);
+  const pb1 = await page.evaluate(() => (window.__pb || []).slice(-1)[0] || null);
+  await sleep(700);
+  const pb2 = await page.evaluate(() => (window.__pb || []).slice(-1)[0] || null);
+  check('phone reports live playback to the background service (active, playing, position, rate, title)', !!pb1 && pb1.active === true && pb1.playing === true && pb1.pos > 0.2 && pb1.rate === 1 && pb1.title === firstTitle && !!pb2 && pb2.pos > pb1.pos, JSON.stringify([pb1, pb2]));
   await page.screenshot({ path: path.join(SCREENS, 'phone-player.png') });
 
   // lyrics sheet: time-synced lines, active line highlighted and centered, tap to seek
@@ -313,6 +319,9 @@ async function phoneFlow(browser, base) {
   check('lyrics sheet shows time-synced lines from YouTube Music', lyrCount >= 30 && lyrText.indexOf("Don't cry, snowman") >= 0, 'lines ' + lyrCount);
   check('lyrics sheet names the source (LyricFind)', (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LyricFind');
   await page.evaluate(() => { const a = document.getElementById('audio'); a.pause(); a.currentTime = 0.2; });
+  await sleep(250);
+  const pbPaused = await page.evaluate(() => (window.__pb || []).slice(-1)[0] || null);
+  check('phone tells the service when playback pauses (still active, not playing)', !!pbPaused && pbPaused.active === true && pbPaused.playing === false, JSON.stringify(pbPaused));
   await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.className.indexOf('instr') >= 0; }, null, { timeout: 5000 });
   check('instrumental intro is shown as three pulsing dots', (await page.$$eval('#lyr-list .lyr-line.instr .lyr-dots i', (els) => els.length)) === 3);
   await sleep(300);
@@ -399,6 +408,9 @@ async function phoneFlow(browser, base) {
   await sleep(200);
   check('closing the player keeps the music in the mini player', (await page.$('#player.on')) === null && (await page.textContent('#mini-title')) === thirdTitle);
   check('music still plays after closing the player', (await page.evaluate(() => !document.getElementById('audio').paused)) === true);
+  await sleep(500);
+  const pbBg = await page.evaluate(() => (window.__pb || []).slice(-1)[0] || null);
+  check('background report stays active while the player is closed', !!pbBg && pbBg.active === true && pbBg.playing === true && pbBg.pos > 0, JSON.stringify(pbBg));
 
   // HUGE: explore
   await page.click('.tab[data-tab="explore"]');
@@ -592,8 +604,9 @@ async function phoneFlow(browser, base) {
   const tvB = tvNowObj();
   check('remote command „next“ skips to the following track on the phone', cmdNext && (await page.textContent('#mini-title')) === tvB.item.title, (tvA.item && tvA.item.title) + ' → ' + (tvB.item && tvB.item.title));
   state.tvCmds.push('stop');
-  const cmdStop = await waitTv((j) => j.playing === false && j.item && j.item.videoId === tvB.item.videoId && typeof j.pos === 'number' && j.pos <= 0.5, 6000);
-  check('remote command „stop“ pauses and rewinds to the start', cmdStop, JSON.stringify({ playing: tvNowObj().playing, pos: tvNowObj().pos }));
+  const cmdStop = await waitTv((j) => j.active === false && j.playing === false && !j.item && j.pos === 0, 6000);
+  const stoppedAudio = await page.evaluate(() => { const a = document.getElementById('audio'); return { paused: a.paused, src: a.getAttribute('src') || '' }; });
+  check('remote command „stop“ unloads the track (phone goes idle, TV widgets disappear)', cmdStop && stoppedAudio.paused && !stoppedAudio.src, JSON.stringify([{ active: tvNowObj().active, playing: tvNowObj().playing, pos: tvNowObj().pos, item: tvNowObj().item }, stoppedAudio]));
 
   // light theme + showcase look for the screenshots
   for (const [g, v] of [['bg', 'pearl'], ['accent', 'blue'], ['typeface', 'rund']]) {

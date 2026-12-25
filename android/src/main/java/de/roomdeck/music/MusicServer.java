@@ -63,6 +63,21 @@ public class MusicServer {
     private volatile String tvNow = "";
     private final ArrayList<String> tvCmds = new ArrayList<String>();
     private File wgtFile;
+    private static volatile MusicServer shared;
+
+    /** The running server (same process as PlaybackService) or null. */
+    public static MusicServer getShared() { return shared; }
+
+    /** 1.4.0: PlaybackService writes the fresh now-playing JSON here (replaces the old JS POST loop). */
+    public void setTvNow(String json) { if (json != null) tvNow = json; }
+    public String getTvNow() { return tvNow; }
+
+    /** Next remote command from RoomDeck TV, or null. */
+    public String takeTvCmd() {
+        synchronized (tvCmds) {
+            return tvCmds.isEmpty() ? null : tvCmds.remove(0);
+        }
+    }
 
     public MusicServer(Context ctx, AssetManager assets) {
         this.ctx = ctx.getApplicationContext();
@@ -108,6 +123,7 @@ public class MusicServer {
         }
         serverSocket = ss;
         running = true;
+        shared = this;
         Thread t = new Thread(new Runnable() {
             @Override public void run() { acceptLoop(); }
         }, "rdm-music-http");
@@ -117,6 +133,7 @@ public class MusicServer {
 
     public void stop() {
         running = false;
+        if (shared == this) shared = null;
         try { if (serverSocket != null) serverSocket.close(); } catch (IOException e) { /* ignore */ }
     }
 
@@ -339,7 +356,7 @@ public class MusicServer {
             if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
             JSONObject o = new JSONObject();
             o.put("app", APP_NAME);
-            o.put("version", "1.3.0");
+            o.put("version", "1.4.0");
             o.put("ok", true);
             o.put("loggedIn", YtAuth.isLoggedIn(ctx));
             o.put("name", YtAuth.isLoggedIn(ctx) ? YtAuth.name(ctx) : "");

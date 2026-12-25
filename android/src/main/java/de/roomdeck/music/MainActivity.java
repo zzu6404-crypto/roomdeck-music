@@ -1,5 +1,6 @@
 package de.roomdeck.music;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -45,9 +46,12 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.3.2";
+    private static final String VERSION = "1.4.0";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
-    private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
+    /* 3.3.3-beta fixes the wrong signature when installing under a new package id (install failed[118]). */
+    private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.3-beta/Apps2Samsung-v3.3.3-beta-android.apk";
+
+    private static MainActivity activeInstance;
     private static final String NTFY = "https://ntfy.sh/";
 
     private WebView webView;
@@ -63,6 +67,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        activeInstance = this;
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 77);
+            }
+        } catch (Exception e) { /* notification permission is optional */ }
         handleIntent(getIntent());
 
         server = new MusicServer(this, getAssets());
@@ -139,6 +149,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (activeInstance == this) activeInstance = null;
+        PlaybackService.stop(this);
         if (server != null) server.stop();
         if (webView != null) {
             try {
@@ -162,7 +174,28 @@ public class MainActivity extends Activity {
         webView.evaluateJavascript("(function(){try{return !!(window.__rdBack && window.__rdBack());}catch(e){return false;}})()", new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String value) {
-                if (!"true".equals(value)) finish();
+                if ("true".equals(value)) return;
+                if (PlaybackService.isActive()) {
+                    /* Music keeps playing: go to the background like a real music app instead of closing. */
+                    moveTaskToBack(true);
+                } else {
+                    finish();
+                }
+            }
+        });
+    }
+
+    /** Commands from the notification, the lock screen and RoomDeck TV; runs window.__rdMediaCmd in the page. */
+    public static void dispatchMediaCmd(final String cmd) {
+        if (cmd == null) return;
+        if (!(cmd.equals("prev") || cmd.equals("toggle") || cmd.equals("next") || cmd.equals("stop") || cmd.equals("pause") || cmd.equals("play"))) return;
+        final MainActivity a = activeInstance;
+        if (a == null || a.webView == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    a.webView.evaluateJavascript("window.__rdMediaCmd&&window.__rdMediaCmd('" + cmd + "')", null);
+                } catch (Exception e) { /* ignore */ }
             }
         });
     }
@@ -507,6 +540,24 @@ public class MainActivity extends Activity {
                     deliver(cbId, res);
                 }
             }, threadName).start();
+        }
+
+        /* 1.4.0: JS reports the live audio state; PlaybackService keeps playing in the background. */
+        @JavascriptInterface
+        public void playback(final String json) {
+            PlaybackService.pushPlayback(MainActivity.this, json);
+        }
+
+        /* 1.4.0: static now-playing snapshot (item + lyrics) for the RoomDeck TV link. */
+        @JavascriptInterface
+        public void tvNow(final String json) {
+            if (json == null) return;
+            if (PlaybackService.isActive()) {
+                PlaybackService.pushTv(json);
+            } else {
+                MusicServer srv = MusicServer.getShared();
+                if (srv != null) srv.setTvNow(json);
+            }
         }
 
         @JavascriptInterface

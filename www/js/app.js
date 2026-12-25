@@ -7,7 +7,7 @@
   var TV = !!window.RD_TV;
   var NTFY = window.RD_NTFY || 'https://ntfy.sh/';
   var HELPER_PKG = 'nl.madebypatrick.apps2samsung';
-  var HELPER_APK_URL = 'https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk';
+  var HELPER_APK_URL = 'https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.3-beta/Apps2Samsung-v3.3.3-beta-android.apk';
 
   var $ = function (id) { return document.getElementById(id); };
   var body = document.body;
@@ -365,6 +365,33 @@
   /* ---------- player ---------- */
   var audio = $('audio');
 
+  /* ---------- 1.4.0: background playback + TV push (phone only) ----------
+     The WebView keeps playing audio in the background while PlaybackService holds a foreground
+     notification, a partial wake lock and a Wi-Fi lock. JS reports the live audio position; the
+     service extrapolates it and keeps /tvnow fresh even when WebView timers are throttled. */
+  var pbLast = 0;
+  function playbackActive() {
+    var it = currentItem();
+    return !!it && !state.err && (!!state.resolving || !!audio.src);
+  }
+  function reportPlayback(force) {
+    var M = nativeBridge();
+    if (TV || !M || typeof M.playback !== 'function') return;
+    var now = Date.now();
+    if (!force && now - pbLast < 400) return;
+    pbLast = now;
+    var it = currentItem();
+    var act = playbackActive();
+    var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
+    var msg = {
+      active: act, playing: act && !audio.paused && !!audio.src,
+      pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur,
+      rate: parseFloat(settings.speed) || 1,
+      title: it ? it.title : '', sub: it ? (it.sub || '') : ''
+    };
+    try { M.playback(JSON.stringify(msg)); } catch (e) { /* ignore */ }
+  }
+
   /* ---------- audio effects: equalizer + volume normalisation (Web Audio, phone only) ----------
      Created lazily only when an effect is switched on, so plain playback never depends on it. */
   var wa = { ctx: null, low: null, mid: null, high: null, gain: null, ok: false, tried: false };
@@ -483,6 +510,7 @@
     }
     if (tvBridgeOn()) tvEnsureLyrics(item);
     pushTvStateSoon();
+    reportPlayback(true);
     resolveStream(item.videoId, function (err, res) {
       if (token !== state.token) return;
       state.resolving = false;
@@ -490,6 +518,7 @@
         state.err = 'Nicht abspielbar: ' + err;
         state.playing = false;
         updatePlayerUI(); updateMini();
+        reportPlayback(true); pushTvStateSoon();
         return;
       }
       state.res = res;
@@ -569,19 +598,26 @@
     jumpTo(i);
   }
   function stopAtEnd() {
+    state.token++;
     state.playing = false;
     try { audio.pause(); } catch (e2) { /* ignore */ }
+    try { audio.removeAttribute('src'); audio.load(); } catch (e3) { /* ignore */ }
     updatePlayerUI(); updateMini();
     pushTvStateSoon();
+    reportPlayback(true);
   }
-  /* Remote „Stopp“ from RoomDeck TV: pause and rewind to the start, keep the queue. */
+  /* Remote „Stopp“ from RoomDeck TV: stop, unload the track (widgets disappear), keep the queue. */
   function stopPlayback() {
     if (!currentItem()) return;
+    state.token++;
+    state.resolving = false;
     state.playing = false;
+    state.err = '';
     try { audio.pause(); } catch (e) { /* ignore */ }
-    try { audio.currentTime = 0; } catch (e2) { /* ignore */ }
+    try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
     updatePlayerUI(); updateMini(); updateProgress(); lyricsSync();
     pushTvStateSoon();
+    reportPlayback(true);
   }
   /* Autoplay: append YouTube Music's radio mix for the last track of the queue. */
   function startRadio() {
@@ -1352,12 +1388,12 @@
   }
   function tvNowPayload() {
     var item = currentItem();
-    if (!item) return { v: 1, ts: Date.now(), playing: false, pos: 0, dur: 0, item: null, lyricsState: 'idle', lyrics: null };
+    if (!item || !playbackActive()) return { v: 1, ts: Date.now(), active: false, playing: false, pos: 0, dur: 0, rate: 1, item: null, lyricsState: 'idle', lyrics: null };
     var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
     var ly = tvLyricsState(item);
     return {
-      v: 1, ts: Date.now(), playing: !audio.paused && !!audio.src,
-      pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur,
+      v: 1, ts: Date.now(), active: true, playing: !audio.paused && !!audio.src,
+      pos: Math.round((audio.currentTime || 0) * 100) / 100, dur: dur, rate: parseFloat(settings.speed) || 1,
       item: { videoId: item.videoId, title: item.title, sub: item.sub || '', thumb: item.thumb || '' },
       lyricsState: ly.state, lyrics: ly.lyrics
     };
@@ -1365,6 +1401,14 @@
   function pushTvState() {
     if (!tvBridgeOn() || tvBridge.busy) return;
     tvBridge.busy = true;
+    var payload = JSON.stringify(tvNowPayload());
+    var M = nativeBridge();
+    if (M && typeof M.tvNow === 'function') {
+      /* 1.4.0: hand the snapshot to PlaybackService; it merges the live position and pushes /tvnow. */
+      try { M.tvNow(payload); } catch (e0) { /* ignore */ }
+      tvBridge.busy = false;
+      return;
+    }
     var xhr = new XMLHttpRequest();
     var done = false;
     function fin() { if (done) return; done = true; tvBridge.busy = false; }
@@ -1373,15 +1417,28 @@
     xhr.timeout = 4000;
     xhr.onreadystatechange = function () { if (xhr.readyState === 4) fin(); };
     xhr.onerror = fin; xhr.ontimeout = fin;
-    try { xhr.send(JSON.stringify(tvNowPayload())); } catch (e2) { fin(); }
+    try { xhr.send(payload); } catch (e2) { fin(); }
   }
   function pushTvStateSoon() { setTimeout(function () { pushTvState(); }, 120); }
   function startTvBridge() {
     if (tvBridge.timer) return;
     tvBridge.timer = setInterval(pushTvState, 700);
-    tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
+    var M = nativeBridge();
+    /* 1.4.0: with PlaybackService the remote commands are polled natively (works in background). */
+    if (!(M && typeof M.tvNow === 'function')) tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
     pushTvState();
   }
+  /* Commands from the notification, the lock screen and RoomDeck TV (via PlaybackService). */
+  window.__rdMediaCmd = function (cmd) {
+    if (TV) return;
+    if (cmd === 'next') nextTrack();
+    else if (cmd === 'prev') prevTrack();
+    else if (cmd === 'stop') stopPlayback();
+    else if (cmd === 'pause') { if (!audio.paused) audio.pause(); }
+    else if (cmd === 'play') { if (audio.paused) togglePlay(); }
+    else if (cmd === 'toggle') togglePlay();
+    pushTvStateSoon();
+  };
   function pollTvCmd() {
     if (!tvBridgeOn() || tvBridge.cmdBusy) return;
     tvBridge.cmdBusy = true;
@@ -1665,7 +1722,7 @@
       '</div>' +
       '<div class="tv-status" id="tv-install-status"></div>' +
       '<p class="mono">' + esc(wgt) + '</p>' +
-      '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Die App bleibt auf dem Handy geöffnet, solange du die TV-App installierst oder Musik zum TV streamst.</p></div>';
+      '<p>In Apps2Samsung auf <b>URL</b> tippen, die Adresse einfügen (falls nötig) und <b>Installieren</b> wählen. Der TV muss im gleichen WLAN wie das Handy sein. Zum Installieren der TV-App bleibt die App kurz geöffnet; beim Musik hören darfst du sie verlassen oder den Bildschirm ausschalten.</p></div>';
     html += '<div class="tv-card"><h3>3 · RoomDeck TV (Glas-Startbildschirm)</h3>' +
       '<p>Mit <b>RoomDeck TV</b> werden Musik-Player und synchroner Songtext zu Widgets auf dem Startbildschirm. Öffne RoomDeck TV auf dem Fernseher – der 6-stellige Code steht oben rechts. Gib ihn hier ein:</p>' +
       '<div class="tv-code"><input id="rdtv-code" class="inp foc" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC123"><button type="button" class="btn-accent foc" data-act="rdtv-connect">Verbinden</button></div>' +
@@ -2367,27 +2424,32 @@
       state.playing = true; state.err = '';
       resumeAudioFx();
       updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue();
-      pushTvStateSoon();
+      pushTvStateSoon(); reportPlayback(true);
     }, false);
     audio.addEventListener('pause', function () {
       if (state.playing) { state.playing = false; updatePlayerUI(); updateMini(); if (state.layer === 'queue') renderQueue(); pushTvStateSoon(); }
+      reportPlayback(true);
     }, false);
-    audio.addEventListener('ended', function () { nextTrack(true); }, false);
-    audio.addEventListener('timeupdate', function () { updateProgress(); fadeTick(); lyricsSync(); }, false);
+    audio.addEventListener('ended', function () { reportPlayback(true); nextTrack(true); }, false);
+    audio.addEventListener('timeupdate', function () { updateProgress(); fadeTick(); lyricsSync(); reportPlayback(false); if (Math.floor((audio.currentTime || 0) * 2) !== state.tvSec) { state.tvSec = Math.floor((audio.currentTime || 0) * 2); pushTvStateSoon(); } }, false);
+    audio.addEventListener('seeked', function () { reportPlayback(true); pushTvStateSoon(); }, false);
+    audio.addEventListener('ratechange', function () { reportPlayback(true); pushTvStateSoon(); }, false);
     audio.addEventListener('loadedmetadata', function () {
       if (state.pendingSeek !== null && state.pendingSeek !== undefined && isFinite(audio.duration) && audio.duration > 0) {
         try { audio.currentTime = Math.min(state.pendingSeek, Math.max(0, audio.duration - 1)); } catch (e) { /* ignore */ }
         state.pendingSeek = null;
       }
       updateProgress();
+      reportPlayback(true); pushTvStateSoon();
     }, false);
-    audio.addEventListener('durationchange', updateProgress, false);
+    audio.addEventListener('durationchange', function () { updateProgress(); reportPlayback(true); }, false);
     audio.addEventListener('waiting', function () { $('pl-hint').textContent = 'Puffert …'; }, false);
     audio.addEventListener('error', function () {
       if (!audio.getAttribute('src')) return;
       state.playing = false;
       state.err = 'Stream konnte nicht geladen werden. Bitte erneut versuchen oder Titel überspringen.';
       updatePlayerUI(); updateMini();
+      reportPlayback(true); pushTvStateSoon();
     }, false);
   }
 
