@@ -45,7 +45,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.3.1";
+    private static final String VERSION = "1.3.2";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.1/Apps2Samsung-v3.3.1-android.apk";
     private static final String NTFY = "https://ntfy.sh/";

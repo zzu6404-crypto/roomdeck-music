@@ -4,7 +4,7 @@
 
 Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem YouTube-Music-Konto an und siehst dann deine gelikten Titel, Playlists, Alben und Interpreten. Das Handy holt Musik und Streams über einen eingebauten lokalen Server und spielt sie auf dem Handy oder – im gleichen WLAN – auf dem Fernseher ab.
 
-**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.3.1.apk` (Handy) und `RoomDeck-Music-TV-1.3.1.wgt` (TV, steckt zusätzlich in der Handy-App).
+**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.3.2.apk` (Handy) und `RoomDeck-Music-TV-1.3.2.wgt` (TV, steckt zusätzlich in der Handy-App).
 
 | Handy | Fernseher |
 | --- | --- |
@@ -15,11 +15,16 @@ Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem Yo
 
 Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`phone-search-suggest.png`), Suche mit Filtern (`phone-search.png`), Warteschlange mit Werkzeugen und Verlauf (`phone-queue-tools.png`), Hell-Theme (`phone-home-light.png`), Rosé-Theme (`phone-home-rose.png`), TV-Bildschirmschoner (`tv-dim.png`), TV-Design (`tv-design.png`).
 
+## Was neu ist in 1.3.2
+
+- **TV-App neu verpackt:** `RoomDeck-Music-TV-1.3.2.wgt` hat eine kleingeschriebene Paket-ID (`roomdeck.musictv`, App-ID `roomdeck.musictv.home`) und braucht nur noch das Recht „Internet“. Damit versuchen wir den Apps2Samsung-Fehler `install failed[118]` zu beheben (auf einem TV nicht geprüft). Die Handy-App enthält diese WGT und ist sonst wie 1.3.1.
+- **Wenn 118 bleibt:** In Apps2Samsung die Option für eine neue Paket-ID ausschalten, die alte App am TV selbst entfernen (Apps-Liste → App halten → Entfernen), TV-Speicher prüfen (etwa 250 MB frei) und in Apps2Samsung ein Samsung-Zertifikat statt Tizen-Zertifikat wählen.
+
 ## Was neu ist in 1.3.1
 
 - **Songtext auf RoomDeck TV bleibt nicht mehr auf der ersten Zeile hängen:** RoomDeck TV rechnet die Spielposition jetzt ab dem eigenen Empfangszeitpunkt hoch und gleicht den Unterschied zwischen Handy- und TV-Uhr aus (vorher hielt eine falsch gehende TV-Uhr den Songtext auf der ersten Zeile fest). Die Handy-App schickt den Spielstand außerdem alle 0,7 s statt 1,5 s und meldet „spielt“ direkt über den Audio-Zustand.
 - **Handy-App nicht mehr unter der Navigationsleiste:** Auf Android 15+ (Edge-to-Edge) hält RoomDeck Music die Oberfläche jetzt zwischen Statusleiste und Navigationsleiste – Tabs, Mini-Player und Sheets bleiben ganz sichtbar.
-- **Widgets auf dem TV:** Größter Bereich (Titel & Cover / Steuerung / Fortschritt) und freie Größe kommen aus RoomDeck TV 3.0.1 und RoomDeck Studio 4.1.0 (siehe [RoomDeck-Repo](https://github.com/zzu6404-crypto/roomdeck/releases/latest)).
+- **Widgets auf dem TV:** Größter Bereich (Titel & Cover / Steuerung / Fortschritt) und freie Größe kommen aus RoomDeck TV 3.0.2 und RoomDeck Studio 4.2.0 (siehe [RoomDeck-Repo](https://github.com/zzu6404-crypto/roomdeck/releases/latest)).
 - Server meldet Version 1.3.1; sonst keine neuen Funktionen.
 
 ## Was neu ist in 1.3.0
@@ -88,7 +93,7 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 
 ### 1. Handy-App
 
-1. `RoomDeck-Music-1.3.1.apk` aus den Releases herunterladen und auf dem Android-Handy installieren (Installation aus unbekannten Quellen erlauben).
+1. `RoomDeck-Music-1.3.2.apk` aus den Releases herunterladen und auf dem Android-Handy installieren (Installation aus unbekannten Quellen erlauben).
 2. App öffnen – ohne Konto nutzbar. Für die eigene Mediathek oben auf das Personen-Symbol tippen und anmelden.
 
 ### 2. Anmeldung mit YouTube Music
@@ -106,7 +111,9 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 3. **Apps2Samsung** öffnen (oder über den Knopf in der App herunterladen und installieren).
 4. In der App auf **„TV-App an Apps2Samsung senden“** tippen – Apps2Samsung öffnet sich mit der Adresse `http://<Handy-IP>:8787/tv.wgt`. Alternativ die Adresse kopieren und in Apps2Samsung unter **URL** einfügen.
 5. In Apps2Samsung **Installieren** wählen und den Samsung-TV auswählen. Der TV muss im gleichen WLAN wie das Handy sein, und die Handy-App muss dabei geöffnet bleiben.
-6. **Meldet der TV „Die installierte Kopie wurde mit einem anderen Zertifikat signiert“** (Dialog „RoomDeck-Music-TV 1.3.1 ersetzen?“): Das ist kein Fehler der App – Apps2Samsung signiert die `.wgt` für jeden Fernseher neu. Tippe auf **„Entfernen und installieren“**. Die alte Kopie und ihre Daten auf dem TV werden gelöscht, die App wird frisch installiert. Danach zeigt der TV wieder einen Code – kopple ihn unter **4 · TV mit dem Handy verbinden** neu. In Apps2Samsung unter **Einstellungen → Installieren** schaltest du **„Immer neues Zertifikat“** aus, dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.
+6. **Meldet der TV „Die installierte Kopie wurde mit einem anderen Zertifikat signiert“** (Dialog „RoomDeck-Music-TV 1.3.2 ersetzen?“): Das ist kein Fehler der App – Apps2Samsung signiert die `.wgt` für jeden Fernseher neu. Tippe auf **„Entfernen und installieren“**. Die alte Kopie und ihre Daten auf dem TV werden gelöscht, die App wird frisch installiert. Danach zeigt der TV wieder einen Code – kopple ihn unter **4 · TV mit dem Handy verbinden** neu. In Apps2Samsung unter **Einstellungen → Installieren** schaltest du **„Immer neues Zertifikat“** aus, dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.
+
+Bleibt es bei `install failed[118]`: In Apps2Samsung die Option für eine neue Paket-ID ausschalten, die alte App am TV selbst entfernen, TV-Speicher prüfen und ein Samsung-Zertifikat statt Tizen-Zertifikat wählen (siehe Abschnitt „Was neu ist in 1.3.2“).
 
 Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN ausgeliefert – es wird kein PC und kein USB-Kabel gebraucht.
 
@@ -120,9 +127,9 @@ Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN aus
 
 RoomDeck TV ist die zweite TV-App aus dem RoomDeck-Repo (eigener Glas-Startbildschirm mit Uhr, Datum, Kacheln und Musik-Widgets).
 
-1. **RoomDeck TV 3.0.1** aus dem [RoomDeck-Release](https://github.com/zzu6404-crypto/roomdeck/releases/latest) (`RoomDeck-TV-3.0.1.wgt`) wie oben über Apps2Samsung installieren und öffnen.
+1. **RoomDeck TV 3.0.2** aus dem [RoomDeck-Release](https://github.com/zzu6404-crypto/roomdeck/releases/latest) (`RoomDeck-TV-3.0.1.wgt`) wie oben über Apps2Samsung installieren und öffnen.
 2. Oben rechts steht der 6-stellige TV-Code. Auf dem Handy **TV** antippen, zu **3 · RoomDeck TV** scrollen, Code eingeben, **Verbinden**.
-3. Im **RoomDeck Studio 4.1.0** (gleiches Release) unter **TV-App → Musik-Widgets** den Player und/oder Songtext einschalten, im Vorschau-Bild verschieben und anpassen, dann **An TV senden**.
+3. Im **RoomDeck Studio 4.2.0** (gleiches Release) unter **TV-App → Musik-Widgets** den Player und/oder Songtext einschalten, im Vorschau-Bild verschieben und anpassen, dann **An TV senden**.
 4. RoomDeck Music auf dem Handy geöffnet lassen und Musik abspielen – der TV zeigt Titel, Cover, Fortschritt und den Songtext mit leuchtender Zeile. Mit den Pfeiltasten wechselst du zwischen Kacheln und den Player-Knöpfen, **OK** drückt den Knopf (Weiter, Zurück, Play/Pause, Stopp).
 
 Die Kopplung für RoomDeck TV läuft wie bei der Musik-TV-App über `ntfy.sh` (Thema `rdtv-<code>`, Nachricht `RDMUSIC <LAN-Adresse> <Schlüssel>`); danach redet der TV direkt im WLAN mit dem Handy-Server.
@@ -176,7 +183,7 @@ Handy (Android)                                    Fernseher (Tizen)
 - **`android/.../YtAuth.java`**: Anmeldung. Speichert Cookie und Kontoname nur lokal (`rdm_account`), erzeugt `SAPISIDHASH`-Header und hängt sie an Anfragen an `music.youtube.com` (auch im Proxy für den TV). Prüft den Login über `account/account_menu`.
 - **`android/.../MusicServer.java`**: lokaler HTTP-Server. `/proxy` darf nur `music.youtube.com`, `www.youtube.com`, `youtubei.googleapis.com` (nur HTTPS); `/stream` nur `*.googlevideo.com` (nur HTTPS) und reicht `Range` durch. `/tvstate` nimmt den Player-Stand des Handys an (nur mit dem Schlüssel, höchstens 256 KB) und gibt ihn dem Musik-TV zurück. `/tvnow` nimmt den Spielstand inklusive Songtextzeilen für RoomDeck TV an (höchstens 64 KB); `/tvnowcmd` nimmt Befehle (`prev`, `toggle`, `next`, `stop`) von RoomDeck TV entgegen, die die Handy-App abholt und ausführt. Der Schlüssel wird beim ersten Start erzeugt und in den App-Einstellungen gespeichert; CORS ist für die Widget-Zugriffe aus dem TV offen. `/ping` meldet Version, Login-Status und Kontoname an den TV.
 - **`android/.../MainActivity.java`**: WebView, Login-Fenster (ohne `; wv`-Kennung, Popups bleiben im Fenster), JS-Brücke (`http`, `connectTv` → ntfy `rdm-tv-<code>`, `connectRoomTv` → ntfy `rdtv-<code>`, `openHelper`, `downloadHelper`, `openTvSource`, `copy`, `setTheme`, `netType`, `loginStatus`, `loginStart`, `loginPaste`, `loginLogout`), Zurück-Taste, `roomdeckmusic://tv?code=…`.
-- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.3.1.wgt`; die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
+- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.3.2.wgt`; die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
 
 ## Datenschutz
 
@@ -203,7 +210,7 @@ bash scripts/build-tv-wgt.sh
 bash scripts/build-apk.sh
 ```
 
-Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.3.1.apk` und `RoomDeck-Music-TV-1.3.1.wgt`.
+Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.3.2.apk` und `RoomDeck-Music-TV-1.3.2.wgt`.
 
 Die APK ist mit demselben Schlüssel signiert wie RoomDeck (SHA-256 `1ac986fe…`). Baut GitHub Actions später eine neue Version, wird dafür ein eigener Schlüssel erzeugt – es sei denn, im Repository ist das Secret `MUSIC_KEYSTORE_BASE64` hinterlegt.
 
