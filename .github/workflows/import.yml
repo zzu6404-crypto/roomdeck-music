@@ -1,0 +1,79 @@
+name: Import release payload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download payload and verify checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          dl() { curl -fsSL --retry 8 --retry-all-errors --retry-delay 6 -A "$UA" -o "$2" "$1"; }
+          dl "https://tmpfiles.org/dl/1798187980.6092aecbc771b925/wcAlPuBNXxHf/roomdeck-music-source-1.4.0.zip" src.zip
+          dl "https://tmpfiles.org/dl/1798187981.f4c6f002cc67eabd/wTAxPkBFX9Tr/roomdeck-music-1.4.0.apk" RoomDeck-Music-1.4.0.apk
+          dl "https://tmpfiles.org/dl/1798187982.0d770e1d42eb4ef9/wFAuPDBDXK50/roomdeck-music-tv-1.4.0.wgt" RoomDeck-Music-TV-1.4.0.wgt
+          printf '%s  %s\n' \
+            '21debb6f2db9fbb583573698637c8405ae10440472e0e0977013224b3179106a' 'src.zip' \
+            '65cc1911e454def0d58c204abf8e3839ccfc8c4ae6a9959d5a178814c712fcd6' 'RoomDeck-Music-1.4.0.apk' \
+            '65ea2133638569d7a114403f391d77f82c7377a704037e14c71783c99c9d3c3e' 'RoomDeck-Music-TV-1.4.0.wgt' > sums.txt
+          sha256sum -c sums.txt
+          mkdir -p src
+          unzip -q -o src.zip -d src
+          test -f src/www/js/app.js
+          test -f src/android/src/main/java/de/roomdeck/music/MainActivity.java
+          test -f src/android/src/main/java/de/roomdeck/music/PlaybackService.java
+          test -f src/tests/test-core.js
+          test -f src/tv/config.xml
+          cp -r src/. "$GITHUB_WORKSPACE/"
+          cd "$GITHUB_WORKSPACE"
+          git checkout -- .github/workflows/release.yml
+
+      - name: Commit and push main
+        run: |
+          set -euo pipefail
+          git config user.name "RoomDeck Import"
+          git config user.email "roomdeck-import@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.4.0: background playback, TV package roomdeckmusictv3, widgets only with music"
+          git push origin HEAD:main
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          RoomDeck Music 1.4.0
+
+          Neu in dieser Version
+
+          - Wiedergabe im Hintergrund: Die Musik laeuft weiter, wenn du die App verlaesst oder der Bildschirm ausgeht. Benachrichtigung mit Play/Pause, Weiter und Zurueck; die Zurueck-Taste schiebt die App in den Hintergrund; Stopp laedt den Titel (die TV-Widgets verschwinden).
+          - Songtext auf dem Fernseher bleibt synchron: Spielstand, Position und Wiedergabegeschwindigkeit werden auch nach dem Spulen und bei Tempowechsel gemeldet.
+          - Widgets nur bei Musik: RoomDeck TV 3.1.0 zeigt Player und Songtext nur, solange ein Titel geladen ist (auch pausiert).
+          - TV-App neu verpackt gegen install failed[118]: RoomDeck-Music-TV-1.4.0.wgt heisst jetzt roomdeckmusictv3 (App-ID roomdeckmusictv3.home, Name RoomDeckMusicTV, nur Internet). Der Helfer-Knopf oeffnet Apps2Samsung v3.3.3-beta.
+
+          Wenn Apps2Samsung weiter install failed[118] meldet:
+          1. Apps2Samsung auf v3.3.3-beta aktualisieren (RoomDeck 3.1.0 laedt den Helfer mit SHA-256-Pruefung).
+          2. Die alte App am TV selbst loeschen: Apps-Liste > App halten > Entfernen.
+          3. In Apps2Samsung unter Einstellungen > Installieren die Option fuer eine neue Paket-ID ausschalten.
+          4. TV-Speicher pruefen (etwa 250 MB frei) oder ein Samsung-Zertifikat statt Tizen-Zertifikat waehlen.
+
+          Grenzen: 43 Parser- und 126 Oberflaechen-Pruefungen in Headless-Chromium gegen Attrappen; der Hintergrunddienst ist nur gebaut und statisch geprueft, nicht auf einem echten Android-Handy (Bildschirm aus, Akku-Optimierung). Ob 118 verschwindet, ist ohne den TV nicht beweisbar.
+
+          SHA-256
+          - RoomDeck-Music-1.4.0.apk: 65cc1911e454def0d58c204abf8e3839ccfc8c4ae6a9959d5a178814c712fcd6
+          - RoomDeck-Music-TV-1.4.0.wgt: 65ea2133638569d7a114403f391d77f82c7377a704037e14c71783c99c9d3c3e
+          EOF
+          gh release create v1.4.0 "$RUNNER_TEMP/RoomDeck-Music-1.4.0.apk" "$RUNNER_TEMP/RoomDeck-Music-TV-1.4.0.wgt" --repo zzu6404-crypto/roomdeck-music --title "RoomDeck Music 1.4.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
