@@ -4,7 +4,7 @@
 
 Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem YouTube-Music-Konto an und siehst dann deine gelikten Titel, Playlists, Alben und Interpreten. Das Handy holt Musik und Streams über einen eingebauten lokalen Server und spielt sie auf dem Handy oder – im gleichen WLAN – auf dem Fernseher ab.
 
-**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.4.1.apk` (Handy) und `RoomDeck-Music-TV-1.4.1.wgt` (TV, steckt zusätzlich in der Handy-App).
+**Download:** [Releases](https://github.com/zzu6404-crypto/roomdeck-music/releases/latest) – `RoomDeck-Music-1.4.2.apk` (Handy) und `RoomDeck-Music-TV-1.4.2.wgt` (TV, steckt zusätzlich in der Handy-App).
 
 | Handy | Fernseher |
 | --- | --- |
@@ -15,11 +15,18 @@ Keine Werbung, keine Tracker, kein Abo. Auf Wunsch meldest du dich mit deinem Yo
 
 Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`phone-search-suggest.png`), Suche mit Filtern (`phone-search.png`), Warteschlange mit Werkzeugen und Verlauf (`phone-queue-tools.png`), Hell-Theme (`phone-home-light.png`), Rosé-Theme (`phone-home-rose.png`), TV-Bildschirmschoner (`tv-dim.png`), TV-Design (`tv-design.png`).
 
+## Was neu ist in 1.4.2
+
+- **Fehler 118 gefunden – TV-Paket-IDs waren zu lang:** Tizen-TV-Paket-IDs müssen genau 10 alphanumerische Zeichen haben. `roomdeckmusictv3` (16) und `roomdecktv3` (11) waren ungültig; der TV brach nach `install start` in ~0,4 s mit `install failed[118]` ab, ohne `installing[…]`. Die Zufalls-ID `ZO5f4f49b34C2ecR` von Apps2Samsung war ebenfalls 16 Zeichen lang (Umbenennung behält die Länge). Die Musik-TV-App heißt jetzt `roomdeckmt` (App-ID `roomdeckmt.home`, 10 Zeichen); RoomDeck TV 3.1.2 heißt `roomdecktv` (`roomdecktv.home`).
+- **Zertifikat für 2017er-TVs:** In Apps2Samsung unter **Einstellungen → Installieren → Signierung** **„Tizen certificate“** wählen (nicht Samsung – neu ausgestellte Samsung-Zertifikate hängen an der 2025er Root-CA, die 2017er-TVs ablehnen). Die alte Tizen-CA gilt bis 01.01.2027. Beweiskette: `roomdeck/docs/FEHLER-118.md` im RoomDeck-Repo.
+- **TV-Schritt in der App:** nennt die neue App-ID, den Schalter „Unter neuer Paket-ID installieren“ (aus) und die Zertifikatsart; die neue Erklärung ersetzt die frühere SHA-512-/3.3.1-Vermutung.
+- RoomDeck Music 1.4.2 (versionCode 9), RoomDeck Music TV 1.4.2 (steckt in der APK und wird unter `/tv.wgt` ausgeliefert).
+
 ## Was neu ist in 1.4.1
 
 - **Musik spielt wieder:** 1.4.0 ließ den Hintergrunddienst selbst Audio-Fokus anfordern (`AUDIOFOCUS_GAIN`). Android entzog daraufhin dem WebView-`<audio>` den Fokus, das Audio pausierte sofort, die App meldete „pausiert“, der Dienst gab den Fokus frei – jeder Druck auf Play spielte nur etwa eine Millisekunde. `PlaybackService` fordert keinen Fokus mehr an und gibt keinen frei; den Fokus hält allein das Audio-Element. Benachrichtigung, MediaSession, Aufweck- und WLAN-Sperre sowie die TV-Übergabe bleiben unverändert.
 - **TV-App für deinen Fernseher (UE55M6399, Tizen 3.0 / Chromium M47):** `RoomDeck-Music-TV-1.4.1.wgt` wird beim Bauen mit `scripts/tv-css.py` aus der gemeinsamen `app.css` erzeugt: alle 131 `var(--…)`-Stellen werden in statische Werte aufgelöst (inklusive Akzent-, Radius-, Glas- und Perl-Theme, 676 Zusatzregeln), Flex-`gap` bekommt Rand-Abstände für alte Engines, der Fortschrittsbalken wird ohne `var(--p)` per JavaScript gefüllt. `scratch/css-parity.js` vergleicht 16 824 berechnete Werte der Variablen-Fassung mit dem TV-Build: 0 Unterschiede. Die Handy-App nutzt weiterhin die normale `app.css`.
-- **Apps2Samsung-Version im TV-Schritt:** Die App liest die installierte Apps2Samsung-Version und zeigt „Auf 3.3.3-beta aktualisieren“, wenn noch 3.3.1 läuft; der TV-Schritt nennt außerdem den Schalter **„Unter neuer Paket-ID installieren“** (aus lassen) und die richtige App-ID (`roomdeckmusictv3.home`).
+- **Apps2Samsung-Version im TV-Schritt:** Die App liest die installierte Apps2Samsung-Version und zeigt „Auf 3.3.3-beta aktualisieren“, wenn noch 3.3.1 läuft; der TV-Schritt nennt außerdem den Schalter **„Unter neuer Paket-ID installieren“** (aus lassen) und die richtige App-ID (in 1.4.2: `roomdeckmt.home`).
 - RoomDeck Music 1.4.1 (versionCode 8), RoomDeck Music TV 1.4.1.
 
 ## Was neu ist in 1.4.0
@@ -27,13 +34,13 @@ Weitere Bilder: [docs/screens](docs/screens) – u. a. Suche mit Vorschlägen (`
 - **Wiedergabe im Hintergrund:** RoomDeck Music verhält sich jetzt wie eine Musik-App: Lässt du die App weg oder geht der Bildschirm aus, spielt der Ton weiter. Ein Vordergrunddienst zeigt eine Benachrichtigung mit Play/Pause, Weiter und Zurück; die Zurück-Taste schiebt die App in den Hintergrund, statt sie zu schließen. Mit **Stopp** (in der Benachrichtigung oder in der App) endet die Wiedergabe, und der Titel wird entladen.
 - **Songtext auf dem Fernseher bleibt an der richtigen Stelle:** Solange Musik läuft, meldet die App Spielstand, Position und Wiedergabegeschwindigkeit (auch nach dem Spulen und bei Tempowechsel) an ihren Server; RoomDeck TV 3.1.0 rechnet die Position damit weiter. Bei laufendem Dienst läuft die Übergabe direkt aus dem Hintergrunddienst.
 - **Widgets nur bei Musik:** Beginnt oder stoppt die Wiedergabe, erscheinen bzw. verschwinden die TV-Widgets in RoomDeck TV. Beim Pausieren bleiben sie stehen.
-- **TV-App neu verpackt (Fehler 118):** `RoomDeck-Music-TV-1.4.0.wgt` heißt jetzt `roomdeckmusictv3` (App-ID `roomdeckmusictv3.home`, Name `RoomDeckMusicTV`, `required_version="2.4"`, nur Internet). Der Helfer-Knopf öffnet **Apps2Samsung v3.3.3-beta** (ca. 42 MB, im Browser; RoomDeck 3.1.0 lädt dieselbe Version mit SHA-256-Prüfung), weil v3.3.1 neue Paket-IDs mit SHA-512 signierte, was Tizen 2.4 mit `install failed[118]` ablehnt.
-- **Wenn 118 bleibt:** Apps2Samsung aktualisieren (in der App den Helfer laden), die alte App am TV selbst löschen, TV-Speicher prüfen (etwa 250 MB frei) und in Apps2Samsung ein Samsung-Zertifikat statt Tizen-Zertifikat wählen. Ohne deinen TV ist nicht beweisbar, ob der Fehler weg ist.
+- **TV-App neu verpackt (Fehler 118):** `RoomDeck-Music-TV-1.4.0.wgt` heißt jetzt `roomdeckmusictv3` (App-ID `roomdeckmusictv3.home`, Name `RoomDeckMusicTV`, `required_version="2.4"`, nur Internet). Der Helfer-Knopf öffnet **Apps2Samsung v3.3.3-beta** (ca. 42 MB, im Browser; RoomDeck 3.1.0 lädt dieselbe Version mit SHA-256-Prüfung), weil v3.3.1 neue Paket-IDs mit SHA-512 signierte, was Tizen 2.4 mit `install failed[118]` ablehnt (diese Erklärung war unvollständig – siehe 1.4.2 und `roomdeck/docs/FEHLER-118.md`).
+- **Wenn 118 bleibt:** Apps2Samsung aktualisieren (in der App den Helfer laden), die alte App am TV selbst löschen, TV-Speicher prüfen (etwa 250 MB frei) und in Apps2Samsung ein Tizen-Zertifikat wählen (nicht Samsung). Ohne deinen TV ist nicht beweisbar, ob der Fehler weg ist.
 
 ## Was neu ist in 1.3.2
 
 - **TV-App neu verpackt:** `RoomDeck-Music-TV-1.3.2.wgt` hat eine kleingeschriebene Paket-ID (`roomdeck.musictv`, App-ID `roomdeck.musictv.home`) und braucht nur noch das Recht „Internet“. Damit versuchen wir den Apps2Samsung-Fehler `install failed[118]` zu beheben (auf einem TV nicht geprüft). Die Handy-App enthält diese WGT und ist sonst wie 1.3.1.
-- **Wenn 118 bleibt:** In Apps2Samsung die Option für eine neue Paket-ID ausschalten, die alte App am TV selbst entfernen (Apps-Liste → App halten → Entfernen), TV-Speicher prüfen (etwa 250 MB frei) und in Apps2Samsung ein Samsung-Zertifikat statt Tizen-Zertifikat wählen.
+- **Wenn 118 bleibt:** In Apps2Samsung die Option für eine neue Paket-ID ausschalten, die alte App am TV selbst entfernen (Apps-Liste → App halten → Entfernen), TV-Speicher prüfen (etwa 250 MB frei) und in Apps2Samsung ein Tizen-Zertifikat wählen (nicht Samsung).
 
 ## Was neu ist in 1.3.1
 
@@ -125,10 +132,10 @@ Diese Punkte aus der Wunschliste sind **nicht** enthalten – teils, weil YouTub
 2. Auf dem Handy **RoomDeck Music** öffnen → oben auf **TV** tippen.
 3. **Apps2Samsung** öffnen (oder über den Knopf in der App herunterladen und installieren). Es muss **3.3.3-beta** sein; die App warnt, wenn noch 3.3.1 installiert ist.
 4. In der App auf **„TV-App an Apps2Samsung senden“** tippen – Apps2Samsung öffnet sich mit der Adresse `http://<Handy-IP>:8787/tv.wgt`. Alternativ die Adresse kopieren und in Apps2Samsung unter **URL** einfügen.
-5. In Apps2Samsung **Installieren** wählen und den Samsung-TV auswählen. Auf dem App-Blatt **„Unter neuer Paket-ID installieren“ ausgeschaltet lassen** – sonst installiert Apps2Samsung unter einer Zufalls-ID und der TV lehnt mit `install failed[118]` ab. Der TV muss im gleichen WLAN wie das Handy sein, und die Handy-App muss dabei geöffnet bleiben.
-6. **Meldet der TV „Die installierte Kopie wurde mit einem anderen Zertifikat signiert“** (Dialog „RoomDeck-Music-TV 1.4.1 ersetzen?“): Das ist kein Fehler der App – Apps2Samsung signiert die `.wgt` für jeden Fernseher neu. Tippe auf **„Entfernen und installieren“**. Die alte Kopie und ihre Daten auf dem TV werden gelöscht, die App wird frisch installiert. Danach zeigt der TV wieder einen Code – kopple ihn unter **4 · TV mit dem Handy verbinden** neu. In Apps2Samsung unter **Einstellungen → Installieren** schaltest du **„Immer neues Zertifikat“** aus, dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.
+5. In Apps2Samsung **Installieren** wählen und den Samsung-TV auswählen. Auf dem App-Blatt **„Unter neuer Paket-ID installieren“ ausgeschaltet lassen**. Unter **Einstellungen → Installieren → Signierung** **„Tizen certificate“** wählen (dein 2017er-TV nimmt die alte Tizen-CA an, aber keine neu ausgestellten Samsung-Zertifikate). Der TV muss im gleichen WLAN wie das Handy sein, und die Handy-App muss dabei geöffnet bleiben.
+6. **Meldet der TV „Die installierte Kopie wurde mit einem anderen Zertifikat signiert“** (Dialog „RoomDeck-Music-TV 1.4.2 ersetzen?“): Das ist kein Fehler der App – Apps2Samsung signiert die `.wgt` für jeden Fernseher neu. Tippe auf **„Entfernen und installieren“**. Die alte Kopie und ihre Daten auf dem TV werden gelöscht, die App wird frisch installiert. Danach zeigt der TV wieder einen Code – kopple ihn unter **4 · TV mit dem Handy verbinden** neu. In Apps2Samsung unter **Einstellungen → Installieren** schaltest du **„Immer neues Zertifikat“** aus, dann behält derselbe TV sein Zertifikat und spätere Updates laufen ohne Nachfrage durch.
 
-Bleibt es bei `install failed[118]`: Im Protokoll steht dann eine App-ID wie `ZO5f4f49b34C2ecR.home` oder `PoKa1ridstO.home` statt `roomdeckmusictv3.home` – Apps2Samsung hat mit **„Unter neuer Paket-ID installieren“** umbenannt. Schalte den Schalter auf dem App-Blatt aus (erscheint „Eigene Paket-ID verwenden“, schalte den ein), aktualisiere Apps2Samsung auf **v3.3.3-beta** (RoomDeck Music zeigt die installierte Version im TV-Schritt an; 3.3.1 signierte umbenannte Pakete mit der alten Signatur, Issue #1143), lösche die alte Kopie am TV (Apps-Liste → App halten → Entfernen) und installiere neu. Im Protokoll muss `app_id[roomdeckmusictv3.home]` stehen.
+Bleibt es bei `install failed[118]`: Im Protokoll muss `app_id[roomdeckmt.home]` stehen (die App heißt im Paket `roomdeckmt`, genau 10 Zeichen – nötig für Tizen-TV). Steht dort `ZO5f…`, `PoKa1ridstO` oder `roomdeckmusictv3`, ist noch die alte TV-App bzw. eine Zufalls-ID aktiv. Wähle in Apps2Samsung unter **Einstellungen → Installieren → Signierung** **„Tizen certificate“**, schalte **„Unter neuer Paket-ID installieren“ aus**, lösche die alte Kopie am TV (Apps-Liste → App halten → Entfernen) und installiere `RoomDeck-Music-TV-1.4.2.wgt` neu (Apps2Samsung **3.3.3-beta**). Erscheint 118 erst **nach** `installing[…]`, schaffe Platz am TV (etwa 250 MB) und prüfe Datum/Uhrzeit. Die Untersuchung steht in `roomdeck/docs/FEHLER-118.md`.
 
 Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN ausgeliefert – es wird kein PC und kein USB-Kabel gebraucht.
 
@@ -142,7 +149,7 @@ Die TV-App (`.wgt`) ist in der Handy-App eingebaut und wird von dort im WLAN aus
 
 RoomDeck TV ist die zweite TV-App aus dem RoomDeck-Repo (eigener Glas-Startbildschirm mit Uhr, Datum, Kacheln und Musik-Widgets).
 
-1. **RoomDeck TV 3.1.1** aus dem [RoomDeck-Release](https://github.com/zzu6404-crypto/roomdeck/releases/latest) (`RoomDeck-TV-3.1.1.wgt`) wie oben über Apps2Samsung (v3.3.3-beta) installieren und öffnen.
+1. **RoomDeck TV 3.1.2** aus dem [RoomDeck-Release](https://github.com/zzu6404-crypto/roomdeck/releases/latest) (`RoomDeck-TV-3.1.2.wgt`) wie oben über Apps2Samsung (v3.3.3-beta) installieren und öffnen.
 2. Oben rechts steht der 6-stellige TV-Code. Auf dem Handy **TV** antippen, zu **3 · RoomDeck TV** scrollen, Code eingeben, **Verbinden**.
 3. Im **RoomDeck Studio 4.2.0** (gleiches Release) unter **TV-App → Musik-Widgets** den Player und/oder Songtext einschalten, im Vorschau-Bild verschieben und anpassen, dann **An TV senden**.
 4. Musik in RoomDeck Music abspielen – der TV zeigt Titel, Cover, Fortschritt und den Songtext mit leuchtender Zeile. Du darfst die App verlassen oder den Bildschirm ausschalten, die Wiedergabe läuft weiter. Ohne laufende Musik sind die Widgets ausgeblendet. Mit den Pfeiltasten wechselst du zwischen Kacheln, Player-Knöpfen und dem Songtext; **OK** drückt den Knopf (Weiter, Zurück, Play/Pause, Stopp). Auf dem Songtext vergrößert **OK** das Widget zu einem Glas-Panel fast über den ganzen Bildschirm (Hintergrund und Kacheln verschwommen sichtbar); **OK** oder **Zurück** verkleinert wieder.
@@ -198,7 +205,7 @@ Handy (Android)                                    Fernseher (Tizen)
 - **`android/.../YtAuth.java`**: Anmeldung. Speichert Cookie und Kontoname nur lokal (`rdm_account`), erzeugt `SAPISIDHASH`-Header und hängt sie an Anfragen an `music.youtube.com` (auch im Proxy für den TV). Prüft den Login über `account/account_menu`.
 - **`android/.../MusicServer.java`**: lokaler HTTP-Server. `/proxy` darf nur `music.youtube.com`, `www.youtube.com`, `youtubei.googleapis.com` (nur HTTPS); `/stream` nur `*.googlevideo.com` (nur HTTPS) und reicht `Range` durch. `/tvstate` nimmt den Player-Stand des Handys an (nur mit dem Schlüssel, höchstens 256 KB) und gibt ihn dem Musik-TV zurück. `/tvnow` nimmt den Spielstand inklusive Songtextzeilen für RoomDeck TV an (höchstens 64 KB); `/tvnowcmd` nimmt Befehle (`prev`, `toggle`, `next`, `stop`) von RoomDeck TV entgegen, die die Handy-App abholt und ausführt. Der Schlüssel wird beim ersten Start erzeugt und in den App-Einstellungen gespeichert; CORS ist für die Widget-Zugriffe aus dem TV offen. `/ping` meldet Version, Login-Status und Kontoname an den TV.
 - **`android/.../MainActivity.java`**: WebView, Login-Fenster (ohne `; wv`-Kennung, Popups bleiben im Fenster), JS-Brücke (`http`, `connectTv` → ntfy `rdm-tv-<code>`, `connectRoomTv` → ntfy `rdtv-<code>`, `openHelper`, `downloadHelper`, `openTvSource`, `copy`, `setTheme`, `netType`, `loginStatus`, `loginStart`, `loginPaste`, `loginLogout`), Zurück-Taste, `roomdeckmusic://tv?code=…`.
-- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.4.0.wgt` (Paket `roomdeckmusictv3`, App-ID `roomdeckmusictv3.home`, Name `RoomDeckMusicTV`, nur Internet); die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
+- **`tv/config.xml`** + gemeinsame UI → `RoomDeck-Music-TV-1.4.2.wgt` (Paket `roomdeckmt`, App-ID `roomdeckmt.home`, Name `RoomDeckMusicTV`, nur Internet); die WGT wird in die APK eingebettet und unter `/tv.wgt` ausgeliefert.
 - **`android/.../PlaybackService.java`**: Vordergrunddienst für die Wiedergabe im Hintergrund (Benachrichtigung mit Zurück/Play-Pause/Weiter/Stopp, MediaSession, `PARTIAL_WAKE_LOCK`, `WIFI_MODE_FULL_HIGH_PERF`, Audio-Fokus). Er schreibt die Position alle 300 ms fort, fragt `/tvnowcmd` ab und schickt Befehle an die Seite (`window.__rdMediaCmd`); `MainActivity` reicht `playback`/`tvNow` der Seite an den Dienst weiter.
 
 ## Datenschutz
@@ -226,7 +233,7 @@ bash scripts/build-tv-wgt.sh
 bash scripts/build-apk.sh
 ```
 
-Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.4.0.apk` und `RoomDeck-Music-TV-1.4.0.wgt`.
+Ergebnisse landen in `../dist/`: `RoomDeck-Music-1.4.2.apk` und `RoomDeck-Music-TV-1.4.2.wgt`.
 
 Die APK ist mit demselben Schlüssel signiert wie RoomDeck (SHA-256 `1ac986fe…`). Baut GitHub Actions später eine neue Version, wird dafür ein eigener Schlüssel erzeugt – es sei denn, im Repository ist das Secret `MUSIC_KEYSTORE_BASE64` hinterlegt.
 
