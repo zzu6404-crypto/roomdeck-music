@@ -199,6 +199,8 @@
     lyrics: { videoId: '', title: '', sub: '', loading: false, error: '', text: '', source: '', lines: [], timed: false, seq: 0, active: -1 },
     lyricsCache: {},
     handoff: { data: null, adoptedTs: 0, timer: null, polling: false },
+    tv: { mode: false, live: null, liveAt: 0, pending: false, pendingAt: 0, ignoreUntil: 0, livePolling: false },
+    handoffPubAt: 0,
     pendingSeek: null, radioBusy: false, suggestSeq: 0,
     collection: { item: null, loading: false, error: '', data: null, shelves: null, fromTab: 'home' },
     library: { feeds: {}, loading: {} },
@@ -517,6 +519,7 @@
   function loadCurrent() {
     var item = currentItem();
     if (!item) return;
+    if (!TV && state.tv.mode) leaveTvForLocal();
     var token = ++state.token;
     state.resolving = true; state.err = ''; state.res = null;
     try { audio.pause(); } catch (e) { /* ignore */ }
@@ -562,6 +565,7 @@
   }
 
   function togglePlay() {
+    if (!TV && state.tv.mode) { tvSendCmd('toggle'); return; }
     var item = currentItem();
     if (!item) { toast('Noch kein Titel ausgewählt'); return; }
     if (state.resolving) return;
@@ -595,6 +599,7 @@
   }
 
   function nextTrack(auto) {
+    if (!TV && state.tv.mode) { if (!auto) tvSendCmd('next'); return; }
     if (!state.queue.length) return;
     if (auto && state.repeat === 'one') {
       try { audio.currentTime = 0; audio.play(); } catch (e) { /* ignore */ }
@@ -628,6 +633,7 @@
   }
   /* Remote „Stopp“ from RoomDeck TV: stop, unload the track (widgets disappear), keep the queue. */
   function stopPlayback() {
+    if (!TV && state.tv.mode) { tvSendCmd('stop'); return; }
     if (!currentItem()) return;
     state.token++;
     state.resolving = false;
@@ -694,6 +700,7 @@
   }
 
   function prevTrack() {
+    if (!TV && state.tv.mode) { tvSendCmd('prev'); return; }
     if (!state.queue.length) return;
     try { if (audio.currentTime > 4 && !state.resolving) { audio.currentTime = 0; return; } } catch (e) { /* ignore */ }
     if (state.shuffle) {
@@ -707,11 +714,22 @@
   }
 
   function toggleRepeat() {
+    if (!TV && state.tv.mode) {
+      tvSendCmd('repeat');
+      var nr = state.tv.live ? state.tv.live.repeat : 'off';
+      toast(nr === 'off' ? 'Wiederholen: Aus' : (nr === 'all' ? 'Wiederholen: Alle' : 'Wiederholen: Ein Titel'));
+      return;
+    }
     state.repeat = state.repeat === 'off' ? 'all' : (state.repeat === 'all' ? 'one' : 'off');
     updatePlayerUI();
     toast(state.repeat === 'off' ? 'Wiederholen: Aus' : (state.repeat === 'all' ? 'Wiederholen: Alle' : 'Wiederholen: Ein Titel'));
   }
   function toggleShuffle() {
+    if (!TV && state.tv.mode) {
+      tvSendCmd('shuffle');
+      toast(state.tv.live && state.tv.live.shuffle ? 'Zufallswiedergabe: An' : 'Zufallswiedergabe: Aus');
+      return;
+    }
     state.shuffle = !state.shuffle;
     state.shuffleHist = [];
     updatePlayerUI();
@@ -724,6 +742,18 @@
   }
 
   function updateMini() {
+    if (!TV && state.tv.mode && state.tv.live) {
+      var td = state.tv.live, ti = td.item || {};
+      var tmini = $('mini');
+      $('mini-title').textContent = ti.title || 'Läuft auf dem Fernseher';
+      $('mini-sub').textContent = 'Läuft auf dem Fernseher' + (ti.sub ? ' · ' + ti.sub : '');
+      var tma = $('mini-art');
+      if (ti.thumb) { if (tma.getAttribute('src') !== ti.thumb) tma.src = ti.thumb; } else tma.removeAttribute('src');
+      tmini.className = 'mini tv-mode' + (td.playing ? ' playing' : '');
+      setIcon($('mini-play-ico'), td.playing ? 'pause' : 'play');
+      document.title = (td.playing ? '▶ ' : '') + (ti.title || 'RoomDeck Music') + ' · Fernseher';
+      return;
+    }
     var item = currentItem();
     var mini = $('mini');
     if (!item) {
@@ -743,8 +773,38 @@
   }
 
   function updatePlayerUI() {
+    if (!TV && state.tv.mode && state.tv.live) {
+      var td = state.tv.live, tit = td.item || {};
+      $('pl-title').textContent = tit.title || '–';
+      $('pl-sub').textContent = tit.sub || '';
+      var tart = $('pl-art');
+      if (tit.thumb) { if (tart.getAttribute('src') !== tit.thumb) tart.src = tit.thumb; } else tart.removeAttribute('src');
+      var tbg = $('pl-bg');
+      var tartUrl = tit.thumb ? 'url("' + tit.thumb.replace(/"/g, '%22') + '")' : 'none';
+      tbg.style.backgroundImage = tartUrl;
+      var tglow = $('pl-art-glow'); if (tglow) tglow.style.backgroundImage = tartUrl;
+      $('pl-hint').textContent = state.tv.pending ? 'Wird an den Fernseher übergeben …' : 'Läuft auf dem Fernseher';
+      var th = $('pl-head'); if (th) th.textContent = 'Läuft auf dem Fernseher';
+      setIcon($('pl-play-ico'), td.playing ? 'pause' : 'play');
+      $('pl-shuffle').className = 'cbtn small foc' + (td.shuffle ? ' on' : '');
+      $('pl-repeat').className = 'cbtn small foc' + (td.repeat && td.repeat !== 'off' ? ' on' : '');
+      $('pl-repeat-tag').textContent = td.repeat === 'one' ? '1' : '';
+      var tvb = $('pl-tv-btn');
+      if (tvb) {
+        tvb.setAttribute('aria-label', 'Auf dem Handy fortsetzen');
+        var tlb = tvb.querySelector('.pl-btnlbl'); if (tlb) tlb.textContent = 'Aufs Handy holen';
+      }
+      document.title = (td.playing ? '▶ ' : '') + (tit.title || 'RoomDeck Music') + ' · Fernseher';
+      return;
+    }
     var item = currentItem();
     var hint = '';
+    var head = $('pl-head'); if (head) head.textContent = 'Läuft gerade';
+    var tvbtn = $('pl-tv-btn');
+    if (tvbtn) {
+      tvbtn.setAttribute('aria-label', 'Auf dem Fernseher fortsetzen');
+      var vl = tvbtn.querySelector('.pl-btnlbl'); if (vl) vl.textContent = 'Auf TV';
+    }
     if (item) {
       $('pl-title').textContent = item.title;
       $('pl-sub').textContent = item.sub || '';
@@ -771,6 +831,25 @@
   }
 
   function updateProgress() {
+    if (!TV && state.tv.mode && state.tv.live) {
+      var td = state.tv.live;
+      var tdur = Number(td.dur) || 0;
+      var tpos = tvLivePos();
+      var tseek = $('pl-seek');
+      if (state.seeking) return;
+      if (tdur > 0) {
+        var tp = Math.max(0, Math.min(1, tpos / tdur));
+        tseek.value = Math.round(tp * 1000);
+        paintSeek(tseek, tp * 100);
+        $('pl-cur').textContent = RD.fmtTime(tpos);
+        $('pl-dur').textContent = RD.fmtTime(tdur);
+      } else {
+        tseek.value = 0; paintSeek(tseek, 0);
+        $('pl-cur').textContent = RD.fmtTime(tpos);
+        $('pl-dur').textContent = '0:00';
+      }
+      return;
+    }
     var dur = audio.duration;
     if (!isFinite(dur) || dur <= 0) { $('pl-dur').textContent = '0:00'; return; }
     if (!state.seeking) {
@@ -1167,6 +1246,22 @@
   /* ---------- queue: reorder, play next, recent history ---------- */
   function renderQueue() {
     var el = $('queue-body');
+    if (!TV && state.tv.mode && state.tv.live) {
+      var td = state.tv.live, tq = td.queue || [];
+      $('queue-sub').textContent = tq.length ? (tq.length + ' Titel · ' + (td.shuffle ? 'Zufall an' : 'Reihenfolge')) : '';
+      if (!tq.length) { el.innerHTML = '<div class="state">Die Warteschlange ist leer.</div>'; return; }
+      var thtml = '';
+      for (var tqi = 0; tqi < tq.length; tqi++) {
+        var titem = tq[tqi];
+        thtml += '<div class="row foc q-item' + (tqi === td.index ? ' now' : '') + '" data-act="q-jump" data-it="' + tqi + '" role="button">' +
+          '<span class="row-num">' + (tqi === td.index && td.playing ? icon('play') : (tqi + 1)) + '</span>' +
+          '<span class="row-art">' + thumbHtml(titem) + '</span>' +
+          '<span class="row-meta"><span class="row-title">' + esc(titem.title) + '</span><span class="row-sub">' + esc(titem.sub || '') + '</span></span>' +
+          '<span class="q-acts"><button type="button" class="q-act foc" data-act="q-remove" data-it="' + tqi + '" aria-label="Aus Warteschlange entfernen">' + icon('close') + '</button></span></div>';
+      }
+      el.innerHTML = thtml;
+      return;
+    }
     $('queue-sub').textContent = state.queue.length ? (state.queue.length + ' Titel · ' + (state.shuffle ? 'Zufall an' : 'Reihenfolge')) : '';
     if (!state.queue.length) { el.innerHTML = '<div class="state">Die Warteschlange ist leer.</div>'; return; }
     var html = '';
@@ -1286,6 +1381,13 @@
     });
   }
   function openLyrics() {
+    if (!TV && state.tv.mode) {
+      if (!state.tv.live || !state.tv.live.item) { toast('Noch kein Titel ausgewählt'); return; }
+      setLyricsFromTv(true);
+      openLayer('lyrics');
+      lyricsSync(true);
+      return;
+    }
     var item = currentItem();
     if (!item) { toast('Noch kein Titel ausgewählt'); return; }
     openLayer('lyrics');
@@ -1347,7 +1449,8 @@
   function lyricsSync(instant) {
     var l = state.lyrics;
     if (state.layer !== 'lyrics' || !l.lines || !l.lines.length) return;
-    var idx = activeLyricIndex(Math.round((audio.currentTime || 0) * 1000));
+    var lms = (!TV && state.tv.mode) ? Math.round(tvLivePos() * 1000) : Math.round((audio.currentTime || 0) * 1000);
+    var idx = activeLyricIndex(lms);
     if (idx === l.active && !instant) return;
     l.active = idx;
     var nodes = document.querySelectorAll('#lyr-list .lyr-line');
@@ -1386,6 +1489,14 @@
   function jumpLyrics(i) {
     var l = state.lyrics;
     if (!l.lines || i < 0 || i >= l.lines.length) return;
+    if (!TV && state.tv.mode) {
+      var tsec = l.lines[i].s / 1000;
+      if (state.tv.live) { state.tv.live.pos = tsec; state.tv.liveAt = Date.now(); }
+      sendTvCmd('seek', tsec);
+      lyricsSync(true);
+      updateProgress();
+      return;
+    }
     try { audio.currentTime = l.lines[i].s / 1000; } catch (e) { /* ignore */ }
     lyricsSync(true);
     updateProgress();
@@ -1407,6 +1518,13 @@
     cachedLyrics(item, function () { pushTvStateSoon(); });
   }
   function tvNowPayload() {
+    if (!TV && state.tv.mode && state.tv.live) {
+      /* 1.5.0: while the TV plays, RoomDeck TV mirrors the TV (position extrapolated from /tvlive). */
+      var td = state.tv.live, tls = tvLyricsStateFromLive(td);
+      var tly = tls === 'ready' ? { source: td.lyrics.source || '', lines: td.lyrics.lines } : null;
+      return { v: 1, ts: Date.now(), active: true, playing: !!td.playing, pos: Math.round(tvLivePos() * 100) / 100,
+        dur: Number(td.dur) || 0, rate: Number(td.rate) || 1, item: td.item, lyricsState: tls, lyrics: tly };
+    }
     var item = currentItem();
     if (!item || !playbackActive()) return { v: 1, ts: Date.now(), active: false, playing: false, pos: 0, dur: 0, rate: 1, item: null, lyricsState: 'idle', lyrics: null };
     var dur = (isFinite(audio.duration) && audio.duration > 0) ? Math.round(audio.duration * 100) / 100 : 0;
@@ -1422,6 +1540,19 @@
     if (!tvBridgeOn() || tvBridge.busy) return;
     tvBridge.busy = true;
     var payload = JSON.stringify(tvNowPayload());
+    if (!TV && state.tv.mode) {
+      /* In TV mode the phone's PlaybackService is stopped: write /tvnow directly so RoomDeck TV mirrors the TV. */
+      var txhr = new XMLHttpRequest();
+      var tdone = false;
+      function tfin() { if (tdone) return; tdone = true; tvBridge.busy = false; }
+      try { txhr.open('POST', '/tvnow?k=' + encodeURIComponent(state.key), true); } catch (eT) { tfin(); return; }
+      txhr.setRequestHeader('Content-Type', 'application/json');
+      txhr.timeout = 4000;
+      txhr.onreadystatechange = function () { if (txhr.readyState === 4) tfin(); };
+      txhr.onerror = tfin; txhr.ontimeout = tfin;
+      try { txhr.send(payload); } catch (eT2) { tfin(); }
+      return;
+    }
     var M = nativeBridge();
     if (M && typeof M.tvNow === 'function') {
       /* 1.4.0: hand the snapshot to PlaybackService; it merges the live position and pushes /tvnow. */
@@ -1442,10 +1573,13 @@
   function pushTvStateSoon() { setTimeout(function () { pushTvState(); }, 120); }
   function startTvBridge() {
     if (tvBridge.timer) return;
-    tvBridge.timer = setInterval(pushTvState, 700);
-    var M = nativeBridge();
-    /* 1.4.0: with PlaybackService the remote commands are polled natively (works in background). */
-    if (!(M && typeof M.tvNow === 'function')) tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
+    tvBridge.timer = setInterval(function () {
+      pushTvState();
+      /* While the phone plays, keep /tvstate fresh so the TV can show "Läuft auf dem Handy" and take over with the queue. */
+      if (!TV && !state.tv.mode && currentItem() && (audio.src || state.resolving) && Date.now() - (state.handoffPubAt || 0) > 2500) publishHandoff();
+    }, 700);
+    /* Remote commands are polled natively while the phone plays; in TV mode the page polls /tvnowcmd itself. */
+    if (!tvBridge.cmdTimer) tvBridge.cmdTimer = setInterval(pollTvCmd, 650);
     pushTvState();
   }
   /* Commands from the notification, the lock screen and RoomDeck TV (via PlaybackService). */
@@ -1460,7 +1594,10 @@
     pushTvStateSoon();
   };
   function pollTvCmd() {
-    if (!tvBridgeOn() || tvBridge.cmdBusy) return;
+    if (TV || !tvBridgeOn() || tvBridge.cmdBusy) return;
+    var M = nativeBridge();
+    /* While the phone plays, PlaybackService polls /tvnowcmd natively (also in the background). In TV mode the page polls. */
+    if (!state.tv.mode && M && typeof M.tvNow === 'function') return;
     tvBridge.cmdBusy = true;
     var xhr = new XMLHttpRequest();
     var done = false;
@@ -1475,10 +1612,16 @@
       try { var j = JSON.parse(xhr.responseText); cmds = (j && j.cmds) || []; } catch (e2) { return; }
       var ran = false;
       for (var i = 0; i < cmds.length; i++) {
-        if (cmds[i] === 'next') { nextTrack(); ran = true; }
-        else if (cmds[i] === 'prev') { prevTrack(); ran = true; }
-        else if (cmds[i] === 'toggle') { togglePlay(); ran = true; }
-        else if (cmds[i] === 'stop') { stopPlayback(); ran = true; }
+        var c = cmds[i];
+        if (state.tv.mode) {
+          /* Commands from the RoomDeck-TV widgets steer the TV while the TV is the active player. */
+          if (c === 'next' || c === 'prev' || c === 'toggle' || c === 'stop') { tvSendCmd(c); ran = true; }
+        } else {
+          if (c === 'next') { nextTrack(); ran = true; }
+          else if (c === 'prev') { prevTrack(); ran = true; }
+          else if (c === 'toggle') { togglePlay(); ran = true; }
+          else if (c === 'stop') { stopPlayback(); ran = true; }
+        }
       }
       if (ran) pushTvStateSoon();
     };
@@ -1486,9 +1629,269 @@
     try { xhr.send(); } catch (e3) { fin(); }
   }
 
+  /* ---------- 1.5.0: two-way TV link (phone <-> RoomDeck Music TV) ----------
+     TV -> phone: the TV app posts /tvlive every ~800 ms; the phone polls it every second and mirrors
+     TV playback in the mini player and player. Its remote buttons post /tvcmd (prev, toggle, next,
+     stop, play, pause, seek, shuffle, repeat, qplay, qremove); the TV polls /tvcmd every ~600 ms.
+     Phone -> TV: "Auf TV" posts /tvstate with autoplay:true, silences the phone and the TV starts
+     playing at the same position by itself. While the phone plays it publishes /tvstate every
+     2.5 s (autoplay:false) so the TV can show "Läuft auf dem Handy" and take over with OK. */
+  function tvLiveUsable() { return !TV && state.tv.mode && !!state.tv.live; }
+  function tvLivePos() {
+    var d = state.tv.live;
+    if (!d) return 0;
+    var pos = Number(d.pos) || 0;
+    if (d.playing) pos += Math.max(0, (Date.now() - state.tv.liveAt) / 1000) * (Number(d.rate) || 1);
+    var dur = Number(d.dur) || 0;
+    if (dur > 0 && pos > dur) pos = dur;
+    return Math.max(0, pos);
+  }
+  function tvLyricsStateFromLive(d) {
+    if (d && d.lyrics && d.lyrics.lines && d.lyrics.lines.length) return 'ready';
+    if (d && d.lyricsState === 'loading') return 'loading';
+    return 'none';
+  }
+  function silenceLocalForTv() {
+    var had = !!(audio.src || state.resolving || state.playing);
+    state.token++;
+    state.resolving = false;
+    state.err = '';
+    state.playing = false;
+    state.pendingSeek = null;
+    try { audio.pause(); } catch (e) { /* ignore */ }
+    try { audio.removeAttribute('src'); audio.load(); } catch (e2) { /* ignore */ }
+    if (had) reportPlayback(true);
+  }
+  function enterTvMode(j) {
+    if (!j || !j.item || !j.item.videoId) return;
+    silenceLocalForTv();
+    state.tv.mode = true;
+    state.tv.pending = false;
+    state.tv.live = j;
+    state.tv.liveAt = Date.now();
+    state.tv.ignoreUntil = 0;
+    updateMini(); updatePlayerUI(); updateProgress();
+    if (state.layer === 'queue') renderQueue();
+    if (state.layer === 'lyrics') { setLyricsFromTv(true); lyricsSync(true); }
+    pushTvStateSoon();
+  }
+  function exitTvMode() {
+    if (!state.tv.mode) return;
+    state.tv.mode = false; state.tv.live = null; state.tv.pending = false;
+    if (state.layer === 'lyrics') closeLayer();
+    updateMini(); updatePlayerUI(); updateProgress();
+    if (state.layer === 'queue') renderQueue();
+    pushTvState();
+  }
+  function leaveTvForLocal() {
+    if (TV || !state.tv.mode) return;
+    sendTvCmd('stop');
+    state.tv.mode = false; state.tv.live = null; state.tv.pending = false;
+    state.tv.ignoreUntil = Date.now() + 8000;
+    updateMini(); updatePlayerUI();
+  }
+  function setLyricsFromTv(force) {
+    if (TV || !state.tv.live) return false;
+    var d = state.tv.live, it = d.item || {};
+    var l = { videoId: it.videoId || '', title: it.title || '', sub: it.sub || '', loading: false, error: '', text: '', source: '', lines: [], timed: false, seq: (state.lyrics.seq || 0) + 1, active: -1 };
+    if (d.lyrics && d.lyrics.lines && d.lyrics.lines.length) {
+      l.lines = d.lyrics.lines; l.timed = true; l.source = d.lyrics.source || '';
+      var txt = [];
+      for (var i = 0; i < l.lines.length; i++) if (l.lines[i].t !== '♪') txt.push(l.lines[i].t);
+      l.text = txt.join('\n');
+    } else if (d.lyricsState === 'loading') l.loading = true;
+    else l.error = 'Für diesen Titel liefert YouTube Music keinen Songtext.';
+    var cur = state.lyrics;
+    var same = !force && cur.videoId === l.videoId && cur.loading === l.loading && cur.error === l.error && cur.lines.length === l.lines.length && cur.text === l.text && cur.source === l.source;
+    if (same) return false;
+    state.lyrics = l;
+    if (state.layer === 'lyrics') { renderLyrics(); lyricsSync(true); }
+    return true;
+  }
+  function handleLive(j) {
+    if (TV || !j) return;
+    var active = !!(j && j.active && j.item && j.item.videoId);
+    var fresh = !(typeof j.ageMs === 'number' && j.ageMs > 4500);
+    if (active && fresh) {
+      if (state.tv.ignoreUntil && Date.now() < state.tv.ignoreUntil) return;
+      var age = (Number(j.ageMs) || 0) / 1000;
+      var lean = {
+        active: true, playing: !!j.playing, rate: Number(j.rate) || 1, dur: Number(j.dur) || 0,
+        pos: Math.max(0, (Number(j.pos) || 0) + (j.playing ? age * (Number(j.rate) || 1) : 0)),
+        item: j.item, queue: j.queue || [], index: (typeof j.index === 'number') ? j.index : 0,
+        shuffle: !!j.shuffle, repeat: j.repeat || 'off', lyricsState: j.lyricsState || 'none', lyrics: j.lyrics || null
+      };
+      if (!state.tv.mode) { enterTvMode(lean); return; }
+      var cur = state.tv.live;
+      if (state.tv.pending || !cur || !cur.item || cur.item.videoId !== lean.item.videoId || cur.playing !== lean.playing) {
+        state.tv.pending = false;
+        state.tv.live = lean; state.tv.liveAt = Date.now();
+        updateMini(); updatePlayerUI(); updateProgress();
+        if (state.layer === 'queue') renderQueue();
+        if (state.layer === 'lyrics') setLyricsFromTv(false);
+        return;
+      }
+      cur.queue = lean.queue; cur.index = lean.index; cur.shuffle = lean.shuffle; cur.repeat = lean.repeat; cur.dur = lean.dur;
+      cur.lyricsState = lean.lyricsState; cur.lyrics = lean.lyrics;
+      var est = cur.pos + (cur.playing ? ((Date.now() - state.tv.liveAt) / 1000) * (cur.rate || 1) : 0);
+      if (!cur.playing || Math.abs(est - lean.pos) > 1.2) { cur.pos = lean.pos; state.tv.liveAt = Date.now(); }
+      if (state.layer === 'lyrics') setLyricsFromTv(false);
+      updatePlayerUI(); updateMini();
+      return;
+    }
+    if (state.tv.mode) {
+      if (!state.tv.pending) { exitTvMode(); return; }
+      if (Date.now() - state.tv.pendingAt > 9000) exitTvMode();
+    }
+  }
+  function pollTvLive() {
+    if (TV || state.tv.livePolling || !state.key) return;
+    state.tv.livePolling = true;
+    var xhr = new XMLHttpRequest();
+    var done = false;
+    function fin() { if (done) return; done = true; state.tv.livePolling = false; }
+    function stale() {
+      if (!state.tv.mode) return;
+      if (!state.tv.pending && Date.now() - state.tv.liveAt > 6000) exitTvMode();
+      else if (state.tv.pending && Date.now() - state.tv.pendingAt > 9000) exitTvMode();
+    }
+    try { xhr.open('GET', '/tvlive?k=' + encodeURIComponent(state.key) + '&_=' + Date.now(), true); } catch (e) { fin(); return; }
+    xhr.timeout = 2500;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      fin();
+      if (xhr.status === 200 && xhr.responseText) {
+        var j = null; try { j = JSON.parse(xhr.responseText); } catch (e2) { j = null; }
+        if (j) handleLive(j);
+      } else stale();
+    };
+    xhr.onerror = function () { fin(); stale(); };
+    xhr.ontimeout = function () { fin(); stale(); };
+    try { xhr.send(); } catch (e3) { fin(); stale(); }
+  }
+  function sendTvCmd(cmd, pos, index) {
+    if (TV) return;
+    var body = { cmd: cmd };
+    if (typeof pos === 'number' && isFinite(pos)) body.pos = pos;
+    if (typeof index === 'number' && isFinite(index)) body.index = index;
+    var xhr = new XMLHttpRequest();
+    try { xhr.open('POST', '/tvcmd?k=' + encodeURIComponent(state.key || ''), true); } catch (e) { return; }
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.timeout = 2500;
+    try { xhr.send(JSON.stringify(body)); } catch (e2) { /* ignore */ }
+  }
+  function tvSendCmd(cmd, pos, index) {
+    if (TV || !state.tv.mode) return;
+    var d = state.tv.live;
+    if (cmd === 'stop') {
+      sendTvCmd('stop');
+      state.tv.mode = false; state.tv.live = null; state.tv.pending = false;
+      state.tv.ignoreUntil = Date.now() + 5000;
+      if (state.layer === 'lyrics') closeLayer();
+      updateMini(); updatePlayerUI(); updateProgress();
+      if (state.layer === 'queue') renderQueue();
+      pushTvState();
+      return;
+    }
+    sendTvCmd(cmd, pos, index);
+    if (!d) return;
+    if (cmd === 'toggle') { d.pos = tvLivePos(); state.tv.liveAt = Date.now(); d.playing = !d.playing; }
+    else if (cmd === 'play') { if (!d.playing) { d.pos = tvLivePos(); state.tv.liveAt = Date.now(); d.playing = true; } }
+    else if (cmd === 'pause') { if (d.playing) { d.pos = tvLivePos(); state.tv.liveAt = Date.now(); d.playing = false; } }
+    else if (cmd === 'seek' && typeof pos === 'number') { d.pos = Math.max(0, pos); state.tv.liveAt = Date.now(); }
+    else if (cmd === 'shuffle') d.shuffle = !d.shuffle;
+    else if (cmd === 'repeat') d.repeat = d.repeat === 'off' ? 'all' : (d.repeat === 'all' ? 'one' : 'off');
+    updatePlayerUI(); updateMini();
+    pushTvStateSoon();
+  }
+  function tvQueueRemove(i) {
+    var d = state.tv.live;
+    if (!d) return;
+    var q = d.queue || [];
+    if (i < 0 || i >= q.length) return;
+    sendTvCmd('qremove', null, i);
+    var wasCur = (typeof d.index === 'number' && i === d.index);
+    q.splice(i, 1);
+    if (typeof d.index === 'number') {
+      if (i < d.index) d.index--;
+      else if (wasCur) d.index = Math.min(d.index, Math.max(0, q.length - 1));
+    }
+    if (!q.length) {
+      state.tv.mode = false; state.tv.live = null; state.tv.pending = false;
+      state.tv.ignoreUntil = Date.now() + 5000;
+      if (state.layer === 'lyrics') closeLayer();
+      updateMini(); updatePlayerUI(); updateProgress();
+      pushTvState();
+    } else if (wasCur) { d.pos = 0; state.tv.liveAt = Date.now(); }
+    if (state.layer === 'queue') renderQueue();
+  }
+  function pullFromTv() {
+    var d = state.tv.live;
+    if (!d || !d.item) return;
+    var pos = tvLivePos();
+    var src = d.queue || [], q = [], i;
+    for (i = 0; i < src.length; i++) { var s = src[i]; if (s && s.kind === 'song' && s.videoId) q.push({ kind: 'song', id: s.videoId, videoId: s.videoId, title: s.title || '', sub: s.sub || '', thumb: s.thumb || '' }); }
+    if (!q.length) q = [{ kind: 'song', id: d.item.videoId, videoId: d.item.videoId, title: d.item.title || '', sub: d.item.sub || '', thumb: d.item.thumb || '' }];
+    var idx = 0;
+    for (i = 0; i < q.length; i++) if (q[i].videoId === d.item.videoId) { idx = i; break; }
+    sendTvCmd('stop');
+    state.tv.mode = false; state.tv.live = null; state.tv.pending = false;
+    state.tv.ignoreUntil = Date.now() + 8000;
+    state.queue = q; state.index = idx; state.shuffle = !!d.shuffle; state.repeat = d.repeat || 'off'; state.shuffleHist = [];
+    state.pendingSeek = Math.max(0, pos);
+    state.stopped = false;
+    openLayer('player');
+    loadCurrent();
+    toast('Läuft jetzt auf dem Handy');
+  }
+  function publishHandoff() {
+    if (TV || !state.key || state.tv.mode) return;
+    var item = currentItem();
+    if (!item || !(audio.src || state.resolving)) return;
+    var payload = {
+      ts: Date.now(),
+      item: { videoId: item.videoId, title: item.title, sub: item.sub || '', thumb: item.thumb || '' },
+      index: state.index, queue: state.queue, shuffle: !!state.shuffle, repeat: state.repeat,
+      pos: Math.round((audio.currentTime || 0) * 100) / 100,
+      playing: !audio.paused && !!audio.src,
+      autoplay: false
+    };
+    state.handoffPubAt = Date.now();
+    var xhr = new XMLHttpRequest();
+    try { xhr.open('POST', '/tvstate?k=' + encodeURIComponent(state.key), true); } catch (e) { return; }
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.timeout = 4000;
+    try { xhr.send(JSON.stringify(payload)); } catch (e2) { /* ignore */ }
+  }
+  function enterTvPending(p) {
+    silenceLocalForTv();
+    state.tv.mode = true; state.tv.pending = true; state.tv.pendingAt = Date.now();
+    var dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 0;
+    state.tv.live = { active: true, playing: true, pos: p.pos, dur: dur, rate: parseFloat(settings.speed) || 1,
+      item: p.item, queue: p.queue || [], index: p.index, shuffle: !!p.shuffle, repeat: p.repeat || 'off', lyricsState: 'loading', lyrics: null };
+    state.tv.liveAt = Date.now();
+    state.tv.ignoreUntil = 0;
+    updateMini(); updatePlayerUI(); updateProgress();
+    if (state.layer === 'queue') renderQueue();
+    if (state.layer === 'lyrics') { setLyricsFromTv(true); lyricsSync(true); }
+    pushTvState();
+  }
+  function startTvLive() {
+    if (TV) return;
+    setInterval(pollTvLive, 1000);
+    pollTvLive();
+    setInterval(function () {
+      if (!state.tv.mode) return;
+      updateMini(); updatePlayerUI(); updateProgress();
+      if (state.layer === 'lyrics') lyricsSync(false);
+    }, 500);
+  }
+
   /* ---------- hand-off phone → TV: the phone stores the current state on its server,
      the TV polls it and offers „OK: übernehmen“ (track, position, queue, shuffle, repeat). ---------- */
   function sendToTv() {
+    if (TV) return;
+    if (state.tv.mode) { pullFromTv(); return; }
     var item = currentItem();
     if (!item) { toast('Noch kein Titel ausgewählt'); return; }
     var info = readInfo();
@@ -1497,7 +1900,7 @@
       ts: Date.now(),
       item: { videoId: item.videoId, title: item.title, sub: item.sub || '', thumb: item.thumb || '' },
       index: state.index, queue: state.queue, shuffle: !!state.shuffle, repeat: state.repeat,
-      pos: Math.floor(audio.currentTime || 0), playing: !!state.playing
+      pos: Math.round((audio.currentTime || 0) * 100) / 100, playing: true, autoplay: true
     };
     var xhr = new XMLHttpRequest();
     try { xhr.open('POST', '/tvstate?k=' + encodeURIComponent(state.key || info.key || ''), true); } catch (e) { toast('Senden fehlgeschlagen'); return; }
@@ -1505,8 +1908,11 @@
     xhr.timeout = 8000;
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
-      if (xhr.status === 200) toast('Bereit für den Fernseher – dort OK drücken');
-      else toast('Fernseher nicht erreichbar');
+      if (xhr.status === 200) {
+        state.handoffPubAt = Date.now();
+        enterTvPending(payload);
+        toast('Läuft jetzt auf dem Fernseher');
+      } else toast('Fernseher nicht erreichbar');
     };
     xhr.onerror = function () { toast('Fernseher nicht erreichbar'); };
     xhr.ontimeout = function () { toast('Fernseher nicht erreichbar'); };
@@ -2260,8 +2666,17 @@
       toast('Design zurückgesetzt');
       return;
     }
-    if (act === 'q-jump') { jumpTo(parseInt(actEl.getAttribute('data-it'), 10)); return; }
-    if (act === 'q-remove') { ev.stopPropagation(); queueRemove(parseInt(actEl.getAttribute('data-it'), 10)); return; }
+    if (act === 'q-jump') {
+      var qji = parseInt(actEl.getAttribute('data-it'), 10);
+      if (!TV && state.tv.mode) { sendTvCmd('qplay', null, qji); closeLayer(); return; }
+      jumpTo(qji); return;
+    }
+    if (act === 'q-remove') {
+      ev.stopPropagation();
+      var qri = parseInt(actEl.getAttribute('data-it'), 10);
+      if (!TV && state.tv.mode) { tvQueueRemove(qri); return; }
+      queueRemove(qri); return;
+    }
     if (act === 'q-up') { ev.stopPropagation(); queueMove(parseInt(actEl.getAttribute('data-it'), 10), -1); return; }
     if (act === 'q-down') { ev.stopPropagation(); queueMove(parseInt(actEl.getAttribute('data-it'), 10), 1); return; }
     if (act === 'q-nextmove') { ev.stopPropagation(); queuePlayNext(parseInt(actEl.getAttribute('data-it'), 10)); return; }
@@ -2429,6 +2844,12 @@
     seek.addEventListener('input', function () {
       state.seeking = true;
       var p = Number(seek.value) / 1000;
+      if (!TV && state.tv.mode && state.tv.live) {
+        var tdur = Number(state.tv.live.dur) || 0;
+        if (tdur > 0) $('pl-cur').textContent = RD.fmtTime(p * tdur);
+        paintSeek(seek, p * 100);
+        return;
+      }
       if (isFinite(audio.duration) && audio.duration > 0) {
         $('pl-cur').textContent = RD.fmtTime(p * audio.duration);
       }
@@ -2437,6 +2858,16 @@
     seek.addEventListener('change', function () {
       state.seeking = false;
       var p = Number(seek.value) / 1000;
+      if (!TV && state.tv.mode && state.tv.live) {
+        var tdur = Number(state.tv.live.dur) || 0;
+        if (tdur > 0) {
+          var tsec = p * tdur;
+          state.tv.live.pos = tsec; state.tv.liveAt = Date.now();
+          sendTvCmd('seek', tsec);
+          updateProgress(); lyricsSync();
+        }
+        return;
+      }
       if (isFinite(audio.duration) && audio.duration > 0) {
         try { audio.currentTime = p * audio.duration; } catch (e) { /* ignore */ }
         updateProgress(); lyricsSync();
@@ -2519,6 +2950,9 @@
       refreshNet();
       refreshAccount(function () { startApp(); });
       if (info && info.key) startTvBridge();
+      if (info && info.key) startTvLive();
+      setInterval(function () { if (state.layer === 'lyrics') lyricsSync(); }, 200);
+      window.addEventListener('resize', function () { if (state.layer === 'lyrics') centerLyrics(true); }, false);
     }
     setInterval(function () { if (!TV) return; var ht = $('scr-home'); if (ht && state.screen === 'home') { var c = ht.querySelector('.hero-clock'); if (c) c.textContent = clockHtml(); } }, 20000);
   }

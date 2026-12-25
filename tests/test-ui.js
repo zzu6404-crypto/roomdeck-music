@@ -34,7 +34,7 @@ function makeWav(seconds, freq) {
 }
 const WAV = makeWav(8, 330);
 
-const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0, tvNow: '', tvCmds: [], lyricsTimedOff: false, timedLyricsCalls: 0 };
+const state = { playerCalls: [], visitorCalls: [], streamCalls: 0, streamUrls: [], ntfy: {}, tvState: '', tvStateGets: 0, tvNow: '', tvCmds: [], tvLive: '', tvLiveAt: 0, tvLiveGets: 0, tvCtrl: [], tvCtrlPosts: 0, tvCtrlGets: 0, fakeTv: null, lyricsTimedOff: false, timedLyricsCalls: 0 };
 
 function mockProxy(env) {
   const url = env.url || '';
@@ -143,7 +143,7 @@ function startServer() {
       }
       if (p === '/ping') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
-        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.3.0', ok: true, loggedIn: true, name: 'Test Konto' }));
+        return send(200, 'application/json', JSON.stringify({ app: 'RoomDeck Music', version: '1.5.0', ok: true, loggedIn: true, name: 'Test Konto' }));
       }
       if (p === '/tvstate') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
@@ -153,6 +153,19 @@ function startServer() {
         }
         state.tvStateGets++;
         return send(200, 'application/json', state.tvState || '{}');
+      }
+      if (p === '/tvlive') {
+        if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
+        if (req.method === 'POST') { state.tvLive = await readBody(req); state.tvLiveAt = Date.now(); return send(200, 'application/json', '{"ok":true}'); }
+        state.tvLiveGets++;
+        if (!state.tvLive) return send(200, 'application/json', '{}');
+        try { const j = JSON.parse(state.tvLive); j.ageMs = Math.max(0, Date.now() - state.tvLiveAt); return send(200, 'application/json', JSON.stringify(j)); } catch (e) { return send(200, 'application/json', state.tvLive); }
+      }
+      if (p === '/tvcmd') {
+        if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
+        if (req.method === 'POST') { let b = {}; try { b = JSON.parse(await readBody(req)); } catch (e) { b = {}; } state.tvCtrl.push(b); state.tvCtrlPosts++; return send(200, 'application/json', '{"ok":true}'); }
+        state.tvCtrlGets++;
+        return send(200, 'application/json', JSON.stringify({ cmds: state.tvCtrl.splice(0) }));
       }
       if (p === '/tvnow') {
         if (u.searchParams.get('k') !== TOKEN) return send(403, 'application/json', '{"error":"key"}');
@@ -191,18 +204,18 @@ function startServer() {
           return send(200, 'application/json', '{"id":"m0"}');
         }
       }
-      // static: /app/* and /tv/*
+      // static: /app/* and /tv/* (TV app in tv/, sharing www/js/core.js)
       let rel = null, tv = false;
       if (p.startsWith('/app/')) rel = p.slice(5);
       else if (p.startsWith('/tv/')) { rel = p.slice(4); tv = true; }
       if (rel) {
         if (rel === '' || rel === '/') rel = 'index.html';
-        const file = path.join(WWW, rel);
-        if (!file.startsWith(WWW) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(404, 'text/plain', 'not found');
+        const file = (tv && rel === 'js/core.js') ? path.join(WWW, 'js', 'core.js') : path.join(tv ? path.join(ROOT, 'tv') : WWW, rel);
+        if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(404, 'text/plain', 'not found');
         let data = fs.readFileSync(file);
         const type = rel.endsWith('.html') ? 'text/html; charset=utf-8' : rel.endsWith('.css') ? 'text/css; charset=utf-8' : rel.endsWith('.js') ? 'application/javascript; charset=utf-8' : 'application/octet-stream';
         if (tv && rel === 'index.html') {
-          data = data.toString('utf8').replace('<script src="js/app.js"></script>', '<script>window.RD_TV = true; window.RD_NTFY = "/ntfy/";</script>\n<script src="js/app.js"></script>');
+          data = data.toString('utf8').replace('<script src="js/tv.js"></script>', '<script>window.RD_NTFY = "/ntfy/";</script>\n<script src="js/tv.js"></script>');
         }
         if (!tv && rel === 'index.html') {
           // Stub of the Android JS bridge (same method names/signatures as MainActivity.Bridge).
@@ -349,12 +362,7 @@ async function phoneFlow(browser, base) {
   await sleep(200);
   check('closing lyrics returns to the player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
 
-  // hand-off to the TV: the phone stores its player state, the TV polls /tvstate
-  await page.click('#player [data-act="send-tv"]');
-  await sleep(350);
-  const handoff = JSON.parse(state.tvState || '{}');
-  check('„Auf TV“ sends track, position and queue to the phone server', !!handoff.item && !!handoff.item.videoId && Array.isArray(handoff.queue) && handoff.queue.length === 99 && handoff.index === 0 && typeof handoff.pos === 'number' && handoff.pos >= 0, JSON.stringify({ v: handoff.item && handoff.item.videoId, q: handoff.queue && handoff.queue.length, i: handoff.index, p: handoff.pos }));
-  check('„Auf TV“ confirms with a toast', (await page.textContent('#toast')).indexOf('Fernseher') >= 0, await page.textContent('#toast'));
+  // (phone -> TV hand-off and the two-way TV link are checked in the "TV sync" section below)
 
   // next (timed lyrics switched off in the mock: the sheet must fall back to plain text)
   state.lyricsTimedOff = true;
@@ -608,6 +616,142 @@ async function phoneFlow(browser, base) {
   const stoppedAudio = await page.evaluate(() => { const a = document.getElementById('audio'); return { paused: a.paused, src: a.getAttribute('src') || '' }; });
   check('remote command „stop“ unloads the track (phone goes idle, TV widgets disappear)', cmdStop && stoppedAudio.paused && !stoppedAudio.src, JSON.stringify([{ active: tvNowObj().active, playing: tvNowObj().playing, pos: tvNowObj().pos, item: tvNowObj().item }, stoppedAudio]));
 
+  // ---------- 1.5.0: TV sync (phone <-> RoomDeck Music TV) ----------
+  if (await page.$('#sheet-design.on')) { await page.click('#sheet-design [data-act="close-sheet"]'); await sleep(250); }
+  state.tvCtrl.length = 0;
+  state.tvState = '';
+  state.tvNow = '';
+  // play a song from the search results (merged shelf: 32 rows, all songs)
+  await page.click('.tab[data-tab="search"]');
+  await page.waitForSelector('#search-input', { timeout: 5000 });
+  await page.fill('#search-input', 'daft punk');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#search-results .row', { timeout: 10000 });
+  const syncSearchRows = await page.$$eval('#search-results .row', (els) => els.length);
+  state.tvState = '';
+  await page.click('#search-results .row');
+  await page.waitForSelector('#player.on', { timeout: 5000 });
+  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', null, { timeout: 15000 });
+  const syncTitle = await page.textContent('#pl-title');
+  check('TV sync: playback restarted from the search results', syncSearchRows === 32 && syncTitle.length > 2, syncSearchRows + ' / ' + syncTitle);
+
+  // phone -> TV: one tap on "Auf TV" sends autoplay:true, silences the phone and shows TV mode
+  state.tvCtrl.length = 0;
+  await page.click('#player [data-act="send-tv"]');
+  await sleep(450);
+  const handoff = JSON.parse(state.tvState || '{}');
+  check('„Auf TV“ sends an autoplay hand-off (track, position, queue) to /tvstate', !!handoff.item && !!handoff.item.videoId && handoff.item.title === syncTitle && handoff.autoplay === true && handoff.playing === true && Array.isArray(handoff.queue) && handoff.queue.length > 1 && typeof handoff.pos === 'number' && handoff.pos >= 0, JSON.stringify({ t: handoff.item && handoff.item.title, auto: handoff.autoplay, q: handoff.queue && handoff.queue.length, pos: handoff.pos }));
+  check('„Auf TV“ confirms with a toast', (await page.textContent('#toast')).indexOf('Fernseher') >= 0, await page.textContent('#toast'));
+  const localAfterSend = await page.evaluate(() => { const a = document.getElementById('audio'); return { paused: a.paused, src: a.getAttribute('src') || '' }; });
+  check('„Auf TV“ silences the phone (audio unloaded)', localAfterSend.paused && !localAfterSend.src, JSON.stringify(localAfterSend));
+  await sleep(250);
+  const pbAfterSend = await page.evaluate(() => ((window.__pb || []).slice(-1)[0]) || null);
+  check('„Auf TV“ tells the background service to stop (active:false)', !!pbAfterSend && pbAfterSend.active === false, JSON.stringify(pbAfterSend));
+  const miniTv = { title: await page.textContent('#mini-title'), sub: await page.textContent('#mini-sub'), cls: await page.evaluate(() => document.getElementById('mini').className) };
+  check('phone shows TV mode in the mini player („Läuft auf dem Fernseher“)', miniTv.title === syncTitle && miniTv.sub.indexOf('Läuft auf dem Fernseher') >= 0 && miniTv.cls.indexOf('tv-mode') >= 0, JSON.stringify(miniTv));
+  const plHead1 = await page.textContent('#pl-head');
+  const plLabel1 = (await page.textContent('#pl-tv-btn .pl-btnlbl')).trim();
+  check('player switches to TV mode (header, „Aufs Handy holen“ button, pending hint)', plHead1 === 'Läuft auf dem Fernseher' && plLabel1 === 'Aufs Handy holen' && (await page.textContent('#pl-hint')).indexOf('Fernseher') >= 0, JSON.stringify([plHead1, plLabel1, await page.textContent('#pl-hint')]));
+  const stillAuto = JSON.parse(state.tvState || '{}');
+  check('phone in TV mode does not overwrite its autoplay hand-off with a periodic /tvstate post', stillAuto.autoplay === true, String(stillAuto.autoplay));
+
+  // simulated TV playing: the TV app posts /tvlive; the phone mirrors it
+  const tvSong1 = handoff.item;
+  const tvSong2 = { videoId: 'vid-zwei', title: 'Zweiter TV-Titel', sub: 'Interpret Zwei', thumb: '' };
+  const tvLines = [{ t: 'TV-Zeile eins', s: 0, e: 500 }, { t: 'TV-Zeile zwei', s: 500, e: 4000 }, { t: 'TV-Zeile drei', s: 4000, e: 8000 }];
+  state.fakeTv = { v: 1, active: true, playing: true, pos: 1.0, dur: 8, rate: 1, item: tvSong1, queue: [tvSong1, tvSong2], index: 0, shuffle: false, repeat: 'off', lyricsState: 'loading', lyrics: null };
+  const fakeTvTick = setInterval(() => {
+    if (!state.fakeTv) return;
+    if (state.fakeTv.playing) state.fakeTv.pos = Math.min(state.fakeTv.dur - 0.1, state.fakeTv.pos + 0.15);
+    state.fakeTv.ts = Date.now();
+    state.tvLive = JSON.stringify(state.fakeTv);
+    state.tvLiveAt = Date.now();
+  }, 150);
+  const waitLive = async (cond, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 8000)) { let j = {}; try { j = JSON.parse(state.tvLive || '{}'); } catch (e) { j = {}; } if (cond(j)) return true; await sleep(120); } return false; };
+  const live1 = await waitLive((j) => j.active === true && j.item && j.item.title === syncTitle && Array.isArray(j.queue) && j.queue.length === 2, 6000);
+  check('TV live state is fresh and reaches the phone (/tvlive)', live1 && state.tvLiveGets >= 1, 'gets ' + state.tvLiveGets);
+  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('tv-mode') >= 0 && document.getElementById('pl-hint').textContent === 'Läuft auf dem Fernseher', null, { timeout: 6000 });
+  check('phone mirrors TV playback: mini bar and player show „Läuft auf dem Fernseher“', (await page.textContent('#pl-head')) === 'Läuft auf dem Fernseher' && (await page.textContent('#mini-title')) === syncTitle, await page.textContent('#pl-hint'));
+  const curText = await page.textContent('#pl-cur');
+  check('phone player progress follows the TV position', /^\d+:\d\d$/.test(curText) && curText !== '0:00', curText);
+
+  // simulated TV now reports timed lyrics: the phone lyrics sheet shows them and follows the TV position
+  state.fakeTv.playing = false; state.fakeTv.pos = 0.05;
+  state.fakeTv.lyricsState = 'ready'; state.fakeTv.lyrics = { source: 'Quelle: LyricFind', lines: tvLines };
+  await sleep(1400);
+  await page.click('#player [data-act="lyrics"]');
+  await page.waitForSelector('#sheet-lyrics.on .lyr-line', { timeout: 5000 });
+  check('phone lyrics sheet shows the timed lines sent by the TV', (await page.$$eval('#sheet-lyrics .lyr-line', (els) => els.length)) === 3 && (await page.textContent('#sheet-lyrics')).indexOf('TV-Zeile eins') >= 0);
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.textContent.indexOf('TV-Zeile eins') >= 0; }, null, { timeout: 5000 });
+  state.fakeTv.pos = 0.9;
+  await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.textContent.indexOf('TV-Zeile zwei') >= 0; }, null, { timeout: 5000 });
+  check('phone lyrics highlight follows the TV position (ticker, no local audio)', (await page.textContent('#sheet-lyrics .lyr-src')) === 'Quelle: LyricFind');
+  await page.click('#lyr-list .lyr-line[data-lyr="2"]');
+  await sleep(200);
+  const seekCmd = state.tvCtrl.filter((c) => c.cmd === 'seek');
+  check('tapping a lyric line sends a seek command to the TV', seekCmd.length === 1 && Math.abs(seekCmd[0].pos - 4) < 0.01, JSON.stringify(seekCmd));
+  await page.click('#sheet-lyrics [data-act="close-sheet"]');
+  await sleep(200);
+
+  // RoomDeck TV widgets also mirror the TV: the phone writes the TV state + lyrics to /tvnow
+  state.fakeTv.playing = true; state.fakeTv.pos = 1.2;
+  await sleep(1400);
+  const readyTvFromTv = await waitTv((j) => j.active === true && j.playing === true && j.item && j.item.title === syncTitle && j.lyricsState === 'ready' && j.lyrics && j.lyrics.lines && j.lyrics.lines.length === 3, 6000);
+  check('RoomDeck-TV bridge gets the TV state with timed lyrics on /tvnow', readyTvFromTv, JSON.stringify({ item: tvNowObj().item && tvNowObj().item.title, ls: tvNowObj().lyricsState, active: tvNowObj().active }));
+
+  // remote buttons in the phone player send /tvcmd to the TV
+  state.tvCtrl.length = 0;
+  await page.click('#player [data-act="toggle"]');
+  await sleep(150);
+  check('phone pause button sends {cmd:"toggle"} to the TV', state.tvCtrl.some((c) => c.cmd === 'toggle') && (await page.textContent('#pl-hint')) === 'Läuft auf dem Fernseher', JSON.stringify(state.tvCtrl));
+  state.fakeTv.playing = false;
+  await page.click('#player [data-act="prev"]');
+  await page.click('#player [data-act="shuffle"]');
+  await page.click('#player [data-act="repeat"]');
+  await sleep(150);
+  check('prev, shuffle and repeat are forwarded to the TV', ['prev', 'shuffle', 'repeat'].every((x) => state.tvCtrl.some((c) => c.cmd === x)), JSON.stringify(state.tvCtrl.map((c) => c.cmd)));
+  await page.evaluate(() => { const s = document.getElementById('pl-seek'); s.value = 500; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(150);
+  const seek2 = state.tvCtrl.filter((c) => c.cmd === 'seek');
+  check('phone seek bar sends a seek command with seconds to the TV', seek2.length === 1 && Math.abs(seek2[0].pos - 4) < 0.25, JSON.stringify(seek2));
+
+  // commands from the RoomDeck-TV widgets are forwarded to the TV while the TV is the active player
+  state.tvCmds.push('next');
+  const fwdDeadline = Date.now() + 5000;
+  while (Date.now() < fwdDeadline && !state.tvCtrl.some((c) => c.cmd === 'next')) await sleep(150);
+  check('RoomDeck-TV commands are forwarded to the TV in TV mode (/tvnowcmd -> /tvcmd)', state.tvCtrl.some((c) => c.cmd === 'next'), JSON.stringify(state.tvCtrl.map((c) => c.cmd)));
+
+  // queue sheet in TV mode shows the TV queue; jumping sends qplay
+  await page.click('#player [data-act="queue"]');
+  await page.waitForSelector('#sheet-queue.on .q-item', { timeout: 5000 });
+  check('queue sheet in TV mode lists the TV queue (2 titles) and marks the current one', (await page.$$eval('#sheet-queue .q-item', (els) => els.length)) === 2 && (await page.$$eval('#sheet-queue .q-item.now', (els) => els.length)) === 1);
+  state.tvCtrl.length = 0;
+  await page.click('#sheet-queue .q-item[data-it="1"]');
+  await sleep(300);
+  check('picking a TV queue row sends {cmd:"qplay"} and closes the sheet', state.tvCtrl.some((c) => c.cmd === 'qplay' && c.index === 1) && (await page.$('#sheet-queue.on')) === null, JSON.stringify(state.tvCtrl));
+
+  // bring it back to the phone: "Aufs Handy holen" stops the TV and continues locally at the TV position
+  state.fakeTv.playing = true; state.fakeTv.pos = 2.0;
+  await sleep(1300);
+  state.tvCtrl.length = 0;
+  await page.click('#player [data-act="send-tv"]');
+  await sleep(350);
+  check('„Aufs Handy holen“ stops the TV and returns to local playback', state.tvCtrl.some((c) => c.cmd === 'stop') && (await page.textContent('#pl-head')) === 'Läuft gerade' && (await page.textContent('#toast')).indexOf('Läuft jetzt auf dem Handy') >= 0, JSON.stringify({ cmds: state.tvCtrl, head: await page.textContent('#pl-head'), toast: await page.textContent('#toast') }));
+  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', null, { timeout: 15000 });
+  const pulled = await page.evaluate(() => { const a = document.getElementById('audio'); return { t: a.currentTime, paused: a.paused, src: a.getAttribute('src') || '' }; });
+  check('local playback continues from the TV position through /stream', pulled.t > 0.2 && !pulled.paused && pulled.src.indexOf('/stream?') === 0, JSON.stringify(pulled));
+  const labelBack = (await page.textContent('#pl-tv-btn .pl-btnlbl')).trim();
+  check('player button is „Auf TV“ again after pulling the session back', labelBack === 'Auf TV', labelBack);
+  clearInterval(fakeTvTick);
+  state.fakeTv = null;
+  state.tvLive = JSON.stringify({ v: 1, active: false, playing: false, pos: 0, dur: 0, rate: 1, item: null, queue: [], index: -1, shuffle: false, repeat: 'off', lyricsState: 'idle', lyrics: null });
+  state.tvLiveAt = Date.now();
+  await page.click('#player [data-act="close-player"]');
+  await sleep(250);
+  // reopen the design sheet for the showcase screenshots below
+  await page.click('#topbar [data-act="design"]');
+  await page.waitForSelector('#sheet-design.on #design-body .chip', { timeout: 5000 });
+
   // light theme + showcase look for the screenshots
   for (const [g, v] of [['bg', 'pearl'], ['accent', 'blue'], ['typeface', 'rund']]) {
     await page.click('#design-body .chip[data-group="' + g + '"][data-val="' + v + '"]');
@@ -665,18 +809,25 @@ async function phoneFlow(browser, base) {
 }
 
 async function tvFlow(browser, base, ntfyPost) {
-  console.log('\n== TV (Tizen widget mock, 1920×1080) ==');
+  console.log('\n== TV (eigene TV-App, 1920×1080, Fernbedienung) ==');
+  // fresh sync state for the TV run
+  state.tvNow = ''; state.tvState = ''; state.tvLive = ''; state.tvLiveAt = 0; state.tvCtrl.length = 0; state.tvCmds.length = 0;
+  state.timedLyricsCalls = 0; state.lyricsTimedOff = false; state.ntfy = {}; state.searchCalls = []; state.browseCalls = [];
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   await stubImages(ctx, base);
   const page = await ctx.newPage();
   const errs = trackErrors(page);
+  const focusInfo = () => page.evaluate(() => { const e = document.querySelector('.focused'); return e ? (e.className || '') + '|' + (e.getAttribute('data-it') || '') + '|' + (e.textContent || '').slice(0, 26) : null; });
+  const tvLiveObj = () => { try { return JSON.parse(state.tvLive || '{}'); } catch (e) { return {}; } };
+  const waitLive = async (cond, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 8000)) { if (cond(tvLiveObj())) return true; await sleep(120); } return false; };
+  const waitCtrl = async (cond, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 5000)) { if (cond(state.tvCtrl)) return true; await sleep(120); } return false; };
 
   await page.goto(base + '/tv/index.html');
   await page.waitForSelector('#pair.on .pair-code', { timeout: 10000 });
   const code = (await page.textContent('.pair-code')).replace(/\s+/g, '');
   check('TV starts with a 6-character pairing code', /^[A-Z2-9]{6}$/.test(code), code);
   check('TV stage is a 1920×1080 canvas scaled to the viewport', (await page.evaluate(() => { const s = document.getElementById('stage'); const r = s.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); })) === '1920x1080');
-  check('pairing screen is in TV mode with hidden phone-only controls', (await page.evaluate(() => document.body.className.indexOf('tv') >= 0 && document.getElementById('btn-tv').style.display === 'none')));
+  check('pairing screen is in TV mode (its own overlay, no phone tab bar)', (await page.$('#pair.on')) !== null && (await page.$('#btn-tv')) === null);
   await sleep(400);
   await page.screenshot({ path: path.join(SCREENS, 'tv-pair.png') });
 
@@ -684,130 +835,154 @@ async function tvFlow(browser, base, ntfyPost) {
   ntfyPost('rdm-tv-' + code.toLowerCase(), 'RDMUSIC ' + base + ' ' + TOKEN);
   await page.waitForSelector('#scr-home.on .shelf .card', { timeout: 20000 });
   check('TV pairs through ntfy + /ping and shows the home shelves', JSON.stringify(await page.$$eval('#scr-home .shelf-title', (els) => els.map((e) => e.textContent))) === JSON.stringify(['Musik für die Weihnachtszeit', 'Song-Mixe']));
-  check('pairing overlay is gone after pairing', (await page.$('#pair.on')) === null);
-  await sleep(500);
+  check('pairing overlay is gone and the account name from the phone is shown', (await page.$('#pair.on')) === null && (await page.textContent('#acct')) === 'Test Konto', await page.textContent('#acct'));
+  await page.waitForFunction(() => !document.querySelector('.toast.on'), null, { timeout: 8000 });
+  await sleep(250);
   await page.screenshot({ path: path.join(SCREENS, 'tv-home.png') });
 
   // remote focus navigation
-  const f0 = await page.evaluate(() => { const e = document.querySelector('.focused'); return e ? e.textContent.slice(0, 30) : null; });
-  check('first card gets remote focus after loading', !!f0, f0);
+  const f0 = await focusInfo();
+  check('first card gets remote focus after loading', !!f0 && f0.indexOf('card') >= 0, String(f0));
   await page.keyboard.press('ArrowRight');
-  const f1 = await page.evaluate(() => { const e = document.querySelector('.focused'); return e ? e.textContent.slice(0, 30) : null; });
-  check('ArrowRight moves the focus ring', !!f1 && f1 !== f0, f0 + ' → ' + f1);
+  const f1 = await focusInfo();
+  check('ArrowRight moves the focus ring', !!f1 && f1 !== f0, String(f0) + ' → ' + String(f1));
   await page.keyboard.press('ArrowLeft');
-  const f2 = await page.evaluate(() => { const e = document.querySelector('.focused'); return e ? e.textContent.slice(0, 30) : null; });
-  check('ArrowLeft moves it back', f2 === f0, f2);
+  const f2 = await focusInfo();
+  check('ArrowLeft moves it back', f2 === f0, String(f2));
   await page.keyboard.press('ArrowDown');
-  const f3 = await page.evaluate(() => { const e = document.querySelector('.focused'); return e ? e.textContent.slice(0, 30) : null; });
-  check('ArrowDown jumps to another row', !!f3 && f3 !== f0, f3);
+  const f3 = await focusInfo();
+  check('ArrowDown jumps to another row', !!f3 && f3 !== f0, String(f3));
   await page.keyboard.press('ArrowUp');
-  const f4 = await page.evaluate(() => { const e = document.querySelector('.focused'); return e ? e.textContent.slice(0, 30) : null; });
-  check('ArrowUp returns to the first shelf', f4 === f0, f4);
-  // Enter on the second (playlist) card opens it
-  await page.keyboard.press('ArrowRight');
+  const f4 = await focusInfo();
+  check('ArrowUp returns to the first shelf', f4 === f0, String(f4));
+
+  // Enter on the focused card opens a collection, Back returns
   await page.keyboard.press('Enter');
   await page.waitForSelector('#scr-collection.on .col-actions .pillbtn', { timeout: 10000 });
   await page.waitForFunction(() => { const e = document.querySelector('#scr-collection .col-title'); return !!e && e.textContent === 'Top 100 Live-Performances – USA'; }, null, { timeout: 10000 });
   check('OK opens the focused card as a collection', (await page.textContent('#scr-collection .col-title')) === 'Top 100 Live-Performances – USA');
+  check('collection lists 99 tracks on the TV', (await page.$$eval('#scr-collection .rows .row', (els) => els.length)) === 99);
   await sleep(450);
   await page.screenshot({ path: path.join(SCREENS, 'tv-collection.png') });
   await page.keyboard.press('Backspace');
   await page.waitForSelector('#scr-home.on', { timeout: 5000 });
-  check('Back returns from the collection to the previous screen', (await page.$('#scr-collection.on')) === null);
+  check('Back returns from the collection to the home screen', (await page.$('#scr-collection.on')) === null);
 
-  // hand-off from the phone: banner appears from /tvstate, OK adopts track + position + queue
-  await page.waitForSelector('#tv-handoff .handoff-btn', { timeout: 10000 });
-  const hoText = await page.textContent('#tv-handoff');
-  const handoffData = JSON.parse(state.tvState);
-  check('TV shows the „Läuft auf dem Handy“ banner from the phone state', hoText.indexOf('Läuft auf dem Handy') >= 0 && hoText.indexOf(handoffData.item.title) >= 0, hoText.slice(0, 80));
-  await sleep(450);
+  // phone is playing (no autoplay flag): the TV shows the "Läuft auf dem Handy" bar with OK: übernehmen
+  const bannerItem = { videoId: 'vid-banner', title: 'Banner-Titel', sub: 'Banner-Interpret', thumb: 'https://i.ytimg.com/vi/vid-banner/hq.jpg' };
+  state.tvState = JSON.stringify({ ts: 1000, item: bannerItem, index: 0, queue: [bannerItem, { videoId: 'vid-b2', title: 'Banner Zwei', sub: 'Interpret', thumb: 'https://i.ytimg.com/vi/vid-b2/hq.jpg' }], shuffle: false, repeat: 'off', pos: 0, playing: true, autoplay: false });
+  await page.waitForSelector('#nowbar .nb-take', { timeout: 6000 });
+  const barText = await page.textContent('#nowbar');
+  check('TV shows the „Läuft auf dem Handy“ bar with OK: übernehmen from /tvstate', barText.indexOf('Läuft auf dem Handy') >= 0 && barText.indexOf('Banner-Titel') >= 0 && barText.indexOf('OK: übernehmen') >= 0, barText.slice(0, 90));
+  await sleep(350);
   await page.screenshot({ path: path.join(SCREENS, 'tv-handoff.png') });
-  await page.click('#tv-handoff [data-act="tv-adopt"]');
+  await page.click('#nowbar [data-act="tv-takeover"]');
   await page.waitForSelector('#player.on', { timeout: 5000 });
-  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', null, { timeout: 15000 });
-  await sleep(600);
-  const tAdopt = await page.evaluate(() => ({ title: document.getElementById('pl-title').textContent, t: document.getElementById('audio').currentTime, q: document.querySelectorAll('#queue-body .q-item').length }));
-  check('OK on the banner adopts the phone track and keeps playing', tAdopt.title === handoffData.item.title && tAdopt.t >= 0.25, JSON.stringify(tAdopt));
-  check('the hand-off banner disappears after adopting', (await page.$eval('#tv-handoff', (e) => e.style.display)) === 'none');
-  await page.click('#player [data-act="queue"]');
-  await page.waitForSelector('#sheet-queue.on .q-item', { timeout: 5000 });
-  check('the adopted TV session carries the queue', (await page.$$eval('#sheet-queue .q-item', (els) => els.length)) === handoffData.queue.length && (await page.evaluate(() => document.getElementById('audio').currentTime || 0)) > handoffData.pos, 'queue ' + handoffData.queue.length);
+  await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && a.currentTime > 0.25 && !a.paused; }, null, { timeout: 15000 });
+  check('OK takes over the phone session (title, playing)', (await page.textContent('#pl-title')) === 'Banner-Titel' && (await page.textContent('#pl-sub')) === 'Banner-Interpret' && (await page.evaluate(() => !document.getElementById('audio').paused)));
   await page.keyboard.press('Backspace');
+  await sleep(350);
+  check('Back closes the player and returns to the home screen', (await page.$('#player.on')) === null && (await page.$('#scr-home.on')) !== null);
+
+  // phone -> TV one tap: fresh /tvstate with autoplay:true is adopted automatically (no OK on the TV)
+  const autoQueue = [
+    { kind: 'song', id: 'vid-auto', videoId: 'vid-auto', title: 'Auto Titel', sub: 'Auto Interpret', thumb: 'https://i.ytimg.com/vi/vid-auto/hq.jpg' },
+    { kind: 'song', id: 'vid-zwei', videoId: 'vid-zwei', title: 'Zweiter Titel', sub: 'Interpret Zwei', thumb: 'https://i.ytimg.com/vi/vid-zwei/hq.jpg' },
+    { kind: 'song', id: 'vid-drei', videoId: 'vid-drei', title: 'Dritter Titel', sub: 'Interpret Drei', thumb: 'https://i.ytimg.com/vi/vid-drei/hq.jpg' }
+  ];
+  state.tvCtrl.length = 0;
+  state.tvState = JSON.stringify({ ts: 2000, item: autoQueue[0], index: 0, queue: autoQueue, shuffle: false, repeat: 'off', pos: 1, playing: true, autoplay: true });
+  await page.waitForSelector('#player.on', { timeout: 6000 });
+  check('„Auf TV“ from the phone is adopted automatically without pressing OK (player opens)', (await page.textContent('#pl-title')) === 'Auto Titel');
+  await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused && a.currentTime >= 1.2; }, null, { timeout: 15000 });
+  const adopted = await page.evaluate(() => { const a = document.getElementById('audio'); return { t: a.currentTime, d: a.duration, paused: a.paused, src: a.getAttribute('src') || '' }; });
+  check('TV plays the handed-off track from the same position through the phone stream proxy', adopted.t >= 1.2 && adopted.d > 5 && !adopted.paused && adopted.src.indexOf('/stream?') > 0, JSON.stringify(adopted));
+  const liveAuto = await waitLive((j) => j.active === true && j.item && j.item.title === 'Auto Titel' && j.playing === true && j.pos >= 1 && Array.isArray(j.queue) && j.queue.length === 3, 5000);
+  check('TV posts its live state to the phone (/tvlive: title, playing, position, queue)', liveAuto, JSON.stringify({ t: (tvLiveObj().item || {}).title, q: (tvLiveObj().queue || []).length, playing: tvLiveObj().playing }));
+  const artInfo = await page.evaluate(() => { const i = document.querySelector('#pl-art-wrap img'); return i ? { src: i.getAttribute('src'), w: Math.round(i.getBoundingClientRect().width) } : null; });
+  check('TV player shows the track cover (from the handed-off item)', !!artInfo && artInfo.src.indexOf('vid-auto') >= 0 && artInfo.w > 400, JSON.stringify(artInfo));
+  const btnText = await page.textContent('#pl-lyrics-btn');
+  check('TV player offers a labelled „Songtext“ button', btnText.indexOf('Songtext') >= 0, btnText);
+  await page.waitForFunction(() => !document.querySelector('.toast.on'), null, { timeout: 8000 });
   await sleep(250);
-  await page.keyboard.press('Backspace');
-  await sleep(300);
-  check('Back closes queue and player after adopting on TV', (await page.$('#player.on')) === null && (await page.$('#scr-home.on')) !== null);
-
-  // explore
-  await page.click('.tab[data-tab="explore"]');
-  await page.waitForSelector('#scr-explore.on .shelf .card', { timeout: 10000 });
-  await sleep(450);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-explore.png') });
-
-  // play from charts → player
-  await page.click('#scr-explore .card');
-  await page.waitForSelector('#scr-collection.on [data-act="col-play"]', { timeout: 10000 });
-  await page.click('#scr-collection [data-act="col-play"]');
-  await page.waitForSelector('#player.on', { timeout: 5000 });
-  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('playing') >= 0 && document.getElementById('pl-hint').textContent === '', null, { timeout: 15000 });
-  await sleep(900);
-  const a = await page.evaluate(() => { const au = document.getElementById('audio'); return { t: au.currentTime, d: au.duration, paused: au.paused }; });
-  check('TV plays audio through the phone stream proxy', a.t > 0.25 && a.d > 5 && !a.paused, JSON.stringify(a));
-  check('TV player shows a labelled „Songtext“ button', (await page.$eval('#player .pl-textbtn .pl-btnlbl', (e) => getComputedStyle(e).display)) !== 'none');
   await page.screenshot({ path: path.join(SCREENS, 'tv-player.png') });
-  await page.click('#player [data-act="lyrics"]');
-  await page.waitForSelector('#sheet-lyrics.on .lyr-line', { timeout: 10000 });
+
+  // full-screen lyrics: timed lines, active line bright/bold and centered, ticker, OK jumps, Back closes
+  await page.click('#pl-lyrics-btn');
+  await page.waitForSelector('#lyrics.on .lyr-line', { timeout: 10000 });
   await page.waitForFunction(() => !!document.querySelector('#lyr-list .lyr-line.on'), null, { timeout: 5000 });
   await page.evaluate(() => { const a = document.getElementById('audio'); a.pause(); a.currentTime = 6.6; });
   await page.waitForFunction(() => { const on = document.querySelector('#lyr-list .lyr-line.on'); return !!on && on.textContent.indexOf("Don't cry, snowman") >= 0; }, null, { timeout: 5000 });
-  await sleep(600);
+  await sleep(700);
   const tvLyr = await page.evaluate(() => {
     const on = document.querySelector('#lyr-list .lyr-line.on');
     const off = document.querySelector('#lyr-list .lyr-line:not(.on)');
     const wrap = document.getElementById('lyr-wrap').getBoundingClientRect();
     const r = on.getBoundingClientRect();
-    return { size: parseFloat(getComputedStyle(on).fontSize), onW: parseInt(getComputedStyle(on).fontWeight, 10), offW: parseInt(getComputedStyle(off).fontWeight, 10), onOp: parseFloat(getComputedStyle(on).opacity), offOp: parseFloat(getComputedStyle(off).opacity), centerDelta: Math.abs((r.top + r.height / 2) - (wrap.top + wrap.height / 2)), count: document.querySelectorAll('#lyr-list .lyr-line').length, text: document.getElementById('sheet-lyrics').textContent };
+    return { size: parseFloat(getComputedStyle(on).fontSize), onW: parseInt(getComputedStyle(on).fontWeight, 10), offW: parseInt(getComputedStyle(off).fontWeight, 10), onOp: parseFloat(getComputedStyle(on).opacity), offOp: parseFloat(getComputedStyle(off).opacity), centerDelta: Math.abs((r.top + r.height / 2) - (wrap.top + wrap.height / 2)), count: document.querySelectorAll('#lyr-list .lyr-line').length, text: document.getElementById('lyrics').textContent, off: document.getElementById('lyr-track').getAttribute('data-off'), active: document.getElementById('lyr-track').getAttribute('data-active') };
   });
-  check('TV lyrics sheet shows timed lines in large type (42 px on the 1080p canvas)', tvLyr.size >= 40 && tvLyr.count >= 30 && tvLyr.text.indexOf("Don't cry, snowman") >= 0, 'size ' + tvLyr.size + ' lines ' + tvLyr.count);
-  check('TV highlights the current line bright and bold, dims the others and centers it', tvLyr.onW >= 800 && tvLyr.offW < 800 && tvLyr.onOp > 0.9 && tvLyr.offOp < 0.5 && tvLyr.centerDelta < 70, 'center ' + tvLyr.centerDelta + ' weight ' + tvLyr.onW + '/' + tvLyr.offW + ' opacity ' + tvLyr.onOp + '/' + tvLyr.offOp);
+  check('TV lyrics view is full-screen with large timed lines (60 px)', tvLyr.size >= 56 && tvLyr.count >= 30 && tvLyr.text.indexOf("Don't cry, snowman") >= 0, 'size ' + tvLyr.size + ' lines ' + tvLyr.count);
+  check('active lyric line is bright and bold, neighbours dimmed and centered', tvLyr.onW >= 800 && tvLyr.offW < 800 && tvLyr.onOp > 0.9 && tvLyr.offOp < 0.5 && tvLyr.centerDelta < 70, 'center ' + tvLyr.centerDelta + ' weight ' + tvLyr.onW + '/' + tvLyr.offW + ' opacity ' + tvLyr.onOp + '/' + tvLyr.offOp);
+  check('lyrics list scrolls along (data-off/active set by ticker + timeupdate)', parseInt(tvLyr.off, 10) > 0 && parseInt(tvLyr.active, 10) >= 0, 'off ' + tvLyr.off + ' active ' + tvLyr.active);
   await page.screenshot({ path: path.join(SCREENS, 'tv-lyrics.png') });
-  await page.keyboard.press('Backspace');
+  await page.click('#lyr-list .lyr-line[data-lyr="1"]');
   await sleep(300);
-  check('Back closes the lyrics and returns to the TV player', (await page.$('#sheet-lyrics.on')) === null && (await page.$('#player.on')) !== null);
+  const jumped = await page.evaluate(() => ({ t: document.getElementById('audio').currentTime, on: (document.querySelector('#lyr-list .lyr-line.on') || {}).textContent || '' }));
+  check('OK on a lyric line jumps the song to its start time', jumped.t >= 6.2 && jumped.t <= 6.6 && jumped.on.indexOf("Don't cry, snowman") >= 0, JSON.stringify(jumped));
   await page.keyboard.press('Backspace');
-  await sleep(300);
-  check('Back closes the player on TV', (await page.$('#player.on')) === null);
+  await sleep(350);
+  check('Back closes the full-screen lyrics and returns to the player', (await page.$('#lyrics.on')) === null && (await page.$('#player.on')) !== null);
+  await page.click('#pl-play');
+  await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused; }, null, { timeout: 5000 });
+  const liveLyr = await waitLive((j) => j.active === true && j.item && j.item.title === 'Auto Titel' && j.playing === true && j.lyricsState === 'ready' && j.lyrics && j.lyrics.lines && j.lyrics.lines.length >= 30, 5000);
+  check('TV reports playing again and sends the timed lyrics with its live state (for the phone and RoomDeck TV)', liveLyr, JSON.stringify({ ls: tvLiveObj().lyricsState, playing: tvLiveObj().playing, lines: tvLiveObj().lyrics && tvLiveObj().lyrics.lines && tvLiveObj().lyrics.lines.length }));
 
-  // signed-in library + account sheet on TV (login comes from the phone via /ping)
-  await page.click('.tab[data-tab="library"]');
-  await page.waitForFunction(() => { const t = document.querySelectorAll('#scr-library .shelf-title'); return Array.prototype.some.call(t, (e) => e.textContent === 'Gelikte Titel'); }, null, { timeout: 10000 });
-  await page.waitForSelector('#scr-library .rows .row', { timeout: 10000 });
-  check('TV shows the phone account\'s personal library', (await page.$$eval('#scr-library .shelf-title', (els) => els.map((e) => e.textContent))).indexOf('Gelikte Titel') >= 0 && (await page.textContent('#scr-library .hero-date')).indexOf('Test Konto') >= 0);
-  await sleep(400);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-library.png') });
-  await page.click('#topbar [data-act="account"]');
-  await page.waitForSelector('#sheet-account.on .tv-card', { timeout: 5000 });
-  const tvAcc = await page.textContent('#account-body');
-  check('TV account sheet shows the phone account and where to sign in', tvAcc.indexOf('Angemeldet als Test Konto') >= 0 && tvAcc.indexOf('Anmeldung der Handy-App') >= 0, tvAcc.slice(0, 90));
-  await sleep(300);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-account.png') });
-  await page.keyboard.press('Backspace');
-  await sleep(250);
-  check('Back closes the account sheet on TV', (await page.$('#sheet-account.on')) === null);
+  // remote commands from the phone (/tvcmd)
+  state.tvCtrl.length = 0;
+  state.tvCtrl.push({ cmd: 'toggle' });
+  const pausedByRemote = await waitLive((j) => j.playing === false && j.item && j.item.title === 'Auto Titel', 5000);
+  check('TV executes {cmd:"toggle"} from /tvcmd (pauses)', pausedByRemote && (await page.evaluate(() => document.getElementById('audio').paused)), JSON.stringify({ playing: tvLiveObj().playing }));
+  state.tvCtrl.push({ cmd: 'next' });
+  const nextByRemote = await waitLive((j) => j.item && j.item.title === 'Zweiter Titel' && j.playing === true, 8000);
+  check('TV executes {cmd:"next"} from /tvcmd and plays the next queue title', nextByRemote && (await page.textContent('#pl-title')) === 'Zweiter Titel', await page.textContent('#pl-title'));
+  state.tvCtrl.push({ cmd: 'prev' });
+  const prevByRemote = await waitLive((j) => j.item && j.item.title === 'Auto Titel', 8000);
+  check('TV executes {cmd:"prev"} from /tvcmd', prevByRemote && (await page.textContent('#pl-title')) === 'Auto Titel', await page.textContent('#pl-title'));
+  await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused; }, null, { timeout: 8000 });
+  state.tvCtrl.push({ cmd: 'pause' });
+  await sleep(1000);
+  const pausedByPause = await page.evaluate(() => document.getElementById('audio').paused);
+  state.tvCtrl.push({ cmd: 'play' });
+  await sleep(1100);
+  const playingByPlay = await page.evaluate(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused; });
+  check('TV executes {cmd:"pause"} and {cmd:"play"} from /tvcmd', pausedByPause && playingByPlay, JSON.stringify([pausedByPause, playingByPlay]));
+  state.tvCtrl.push({ cmd: 'seek', pos: 2.5 });
+  await sleep(1100);
+  const seekPos = await page.evaluate(() => document.getElementById('audio').currentTime);
+  check('TV executes {cmd:"seek"} from /tvcmd', seekPos >= 2.5 && seekPos < 6.5, String(seekPos));
 
-  // design sheet on TV
-  await page.click('#topbar [data-act="design"]');
-  await page.waitForSelector('#sheet-design.on .chip', { timeout: 5000 });
-  await sleep(400);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-design.png') });
-  await page.click('#design-body .chip[data-group="bg"][data-val="ocean"]');
-  check('design chip changes the TV background live', (await page.evaluate(() => document.body.className.indexOf('bg-ocean') >= 0)));
-  await page.click('#design-body .opt-reset');
+  // queue overlay: jump and remove
+  await page.click('#player [data-act="queue"]');
+  await page.waitForSelector('#queue.on .qrow', { timeout: 5000 });
+  const qInfo = await page.evaluate(() => ({ rows: document.querySelectorAll('#queue .qrow').length, now: document.querySelectorAll('#queue .qrow.now').length }));
+  check('queue overlay lists the 3 adopted titles and marks the current one', qInfo.rows === 3 && qInfo.now === 1, JSON.stringify(qInfo));
+  await sleep(350);
+  await page.screenshot({ path: path.join(SCREENS, 'tv-queue.png') });
+  await page.click('#queue [data-act="q-jump"][data-it="2"]');
+  const qJump = await waitLive((j) => j.item && j.item.title === 'Dritter Titel', 6000);
+  check('OK on a queue row jumps to that title', qJump && (await page.textContent('#pl-title')) === 'Dritter Titel', await page.textContent('#pl-title'));
+  await page.click('#queue [data-act="q-remove"][data-it="2"]');
+  await sleep(700);
+  const qAfter = await page.evaluate(() => document.querySelectorAll('#queue .qrow').length);
+  check('remove drops a title from the TV queue', qAfter === 2 && (tvLiveObj().queue || []).length === 2, 'rows ' + qAfter);
   await page.keyboard.press('Backspace');
   await sleep(300);
-  check('Back closes the design sheet on TV', (await page.$('#sheet-design.on')) === null);
+  check('Back closes the queue and returns to the player', (await page.$('#queue.on')) === null && (await page.$('#player.on')) !== null);
+  await page.keyboard.press('Backspace');
+  await sleep(350);
+  check('Back closes the player on TV', (await page.$('#player.on')) === null && (await page.$('#scr-home.on')) !== null);
 
-  // search with the on-screen keyboard (input focus + Enter)
+  // search with the system keyboard + filters
   await page.click('.tab[data-tab="search"]');
   await page.waitForSelector('#search-input', { timeout: 5000 });
   await page.click('#search-input');
@@ -815,32 +990,58 @@ async function tvFlow(browser, base, ntfyPost) {
   await page.keyboard.press('Enter');
   await page.waitForSelector('#search-results .rows .row', { timeout: 10000 });
   check('TV search lists 32 merged results', (await page.$$eval('#search-results .rows .row', (els) => els.length)) === 32);
-  check('focus moves to the results after searching', await page.evaluate(() => { const f = document.querySelector('#search-results .focused'); return !!f && !!f.closest('#search-results'); }));
+  check('search offers six filter chips', (await page.$$eval('#search-filters .fchip', (els) => els.map((e) => e.textContent))).join(',') === 'Alle,Titel,Alben,Interpreten,Playlists,Videos');
+  check('focus moves to the results after searching', await page.evaluate(() => !!(document.querySelector('#search-results .focused'))));
   await sleep(450);
   await page.screenshot({ path: path.join(SCREENS, 'tv-search.png') });
+  await page.click('#search-filters .fchip[data-val="songs"]');
+  await page.waitForFunction(() => document.querySelectorAll('#search-results .rows .row').length === 20 && (!document.querySelector('#search-results .card')), null, { timeout: 10000 });
+  const lastSearch = state.searchCalls[state.searchCalls.length - 1];
+  check('filter „Titel“ asks YouTube Music for songs only', lastSearch.params === 'EgWKAQIIAWoKEAkQBRAKEAMQBA==' && lastSearch.query === 'daft punk', JSON.stringify(lastSearch));
+  await page.click('#search-filters .fchip[data-val="all"]');
+  await page.waitForFunction(() => document.querySelectorAll('#search-results .rows .row').length === 32 && !!document.querySelector('#search-results .card'), null, { timeout: 10000 });
+  check('filter „Alle“ brings back the mixed results', (await page.$$eval('#search-results .rows .row', (els) => els.length)) === 32);
 
-  // queue on TV from the player
-  await page.evaluate(() => document.querySelector('#search-results .row').click());
-  await page.waitForFunction(() => document.getElementById('mini').className.indexOf('playing') >= 0, null, { timeout: 15000 });
-  await page.click('#player [data-act="queue"]');
-  await page.waitForSelector('#sheet-queue.on .q-item', { timeout: 5000 });
-  await sleep(400);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-queue.png') });
-  await page.keyboard.press('Backspace');
-  await sleep(250);
-  check('Back from the queue returns to the player on TV', (await page.$('#sheet-queue.on')) === null && (await page.$('#player.on')) !== null);
-  await page.keyboard.press('Backspace');
+  // explore
+  await page.click('.tab[data-tab="explore"]');
+  await page.waitForSelector('#scr-explore.on .shelf .card', { timeout: 10000 });
+  const exTitles = await page.$$eval('#scr-explore .shelf-title', (els) => els.map((e) => e.textContent));
+  check('explore loads the charts shelves', exTitles.length === 5 && exTitles[0] === 'Video-Charts' && exTitles[2] === 'Top-Alben', exTitles.join(' | '));
+  await page.click('#scr-explore .segbtn[data-val="newrel"]');
+  await page.waitForFunction(() => { const t = document.querySelector('#scr-explore .shelf-title'); return !!t && t.textContent === 'Alben & Singles' && document.querySelectorAll('#scr-explore .card').length === 25; }, null, { timeout: 10000 });
+  check('new releases tab shows 24 albums/singles plus the mix card', (await page.$$eval('#scr-explore .card', (els) => els.length)) === 25);
+  await page.evaluate(() => { document.getElementById('main').scrollTop = 0; });
+  await sleep(450);
+  await page.screenshot({ path: path.join(SCREENS, 'tv-explore.png') });
 
-  // screensaver: dim overlay + pixel shift, any key wakes
-  await page.evaluate(() => { document.body.className += ' tv-dim'; });
-  await sleep(1700);
-  const dimState = await page.evaluate(() => { const d = document.getElementById('tv-dim'); return { op: parseFloat(getComputedStyle(d).opacity), app: getComputedStyle(document.getElementById('app')).animationName }; });
-  check('TV screensaver dims the screen and starts the pixel shift', dimState.op > 0.5 && /tvshift/.test(dimState.app), JSON.stringify(dimState));
+  // library: feeds from the phone account + recently played history
+  await page.click('.tab[data-tab="library"]');
+  await page.waitForFunction(() => { const t = document.querySelectorAll('#scr-library .shelf-title'); return Array.prototype.some.call(t, (e) => e.textContent === 'Gelikte Titel'); }, null, { timeout: 10000 });
+  await page.waitForSelector('#scr-library .rows .row', { timeout: 10000 });
+  const libTitles = await page.$$eval('#scr-library .shelf-title', (els) => els.map((e) => e.textContent));
+  check('TV shows the phone account\'s library (feeds + history)', ['Gelikte Titel', 'Playlists', 'Alben', 'Interpreten', 'Zuletzt gehört'].every((x) => libTitles.indexOf(x) >= 0), libTitles.join(' | '));
+  check('TV history lists the titles played on the TV', (await page.$$eval('#scr-library .rows .row', (els) => els.length)) >= 1);
+  await sleep(450);
+  await page.screenshot({ path: path.join(SCREENS, 'tv-library.png') });
+
+  // phone playing: the TV reads /tvnow and shows "Läuft auf dem Handy"; OK takes it over at the phone position
+  state.tvCtrl.push({ cmd: 'stop' });
+  const stopped = await waitLive((j) => j.active === false, 5000);
+  check('TV stops on {cmd:"stop"} and posts an inactive live state', stopped && (await page.evaluate(() => { const a = document.getElementById('audio'); return a.paused && !a.getAttribute('src'); })), JSON.stringify({ active: tvLiveObj().active }));
+  const phoneItem = { videoId: 'vid-phone', title: 'Handy Titel', sub: 'Handy Interpret', thumb: 'https://i.ytimg.com/vi/vid-phone/hq.jpg' };
+  const setPhoneNow = (pos) => { state.tvNow = JSON.stringify({ v: 1, ts: Date.now(), active: true, playing: true, pos: pos, dur: 120, rate: 1, item: phoneItem, lyricsState: 'none', lyrics: null }); };
+  setPhoneNow(3);
+  await page.waitForSelector('#nowbar .nb-take', { timeout: 6000 });
+  const phoneBar = await page.textContent('#nowbar');
+  check('TV shows what the phone is playing („Läuft auf dem Handy“ from /tvnow)', phoneBar.indexOf('Läuft auf dem Handy') >= 0 && phoneBar.indexOf('Handy Titel') >= 0, phoneBar.slice(0, 90));
+  setPhoneNow(3);
+  await page.click('#nowbar [data-act="tv-takeover"]');
+  await page.waitForSelector('#player.on', { timeout: 5000 });
   await sleep(400);
-  await page.screenshot({ path: path.join(SCREENS, 'tv-dim.png') });
-  await page.keyboard.press('ArrowDown');
-  await sleep(200);
-  check('any remote key wakes the TV screensaver', (await page.evaluate(() => document.body.className.indexOf('tv-dim') < 0)));
+  await page.waitForFunction(() => { const a = document.getElementById('audio'); return !!a.src && !a.paused && a.currentTime >= 2.5; }, null, { timeout: 15000 });
+  const took = await page.evaluate(() => ({ title: document.getElementById('pl-title').textContent, t: document.getElementById('audio').currentTime }));
+  check('OK on the phone bar takes over what the phone plays at its position', took.title === 'Handy Titel' && took.t >= 2.5 && took.t < 15, JSON.stringify(took));
+  await sleep(400);
 
   check('no JavaScript errors on the TV flow', errs.length === 0, errs.join(' || '));
   await ctx.close();

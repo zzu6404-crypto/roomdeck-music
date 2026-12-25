@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-    id="https://github.com/zzu6404-crypto/roomdeck-music/tv3" version="1.4.2" viewmodes="maximized">
+    id="https://github.com/zzu6404-crypto/roomdeck-music/tv3" version="1.5.0" viewmodes="maximized">
   <tizen:application id="roomdeckmt.home" package="roomdeckmt" required_version="2.4"/>
   <content src="index.html"/>
   <name>RoomDeckMusicTV</name>
-  <description>Musik aus YouTube Music im Apple-Music-Look fuer Samsung-TVs. Verbindet sich per WLAN mit der RoomDeck-Music-App auf dem Handy.</description>
+  <description>Musik aus YouTube Music fuer Samsung-TVs. Eigene Fernseher-Oberflaeche mit Songtext, Mediathek und Uebergabe an das Handy.</description>
   <author href="https://github.com/zzu6404-crypto/roomdeck-music">RoomDeck</author>
   <icon src="icon.png"/>
   <access origin="*" subdomains="true"/>

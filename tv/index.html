@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomDeck Music TV</title>
+<link rel="stylesheet" href="css/tv.css">
+</head>
+<body>
+<div id="stage">
+  <div id="app">
+    <header id="top">
+      <div class="brand">
+        <span class="logo" id="brandLogo"></span>
+        <span class="bname">RoomDeck <b>Music</b></span>
+      </div>
+      <nav id="tabs" aria-label="Bereiche">
+        <button type="button" class="tab foc on" data-tab="home">Start</button>
+        <button type="button" class="tab foc" data-tab="explore">Entdecken</button>
+        <button type="button" class="tab foc" data-tab="search">Suche</button>
+        <button type="button" class="tab foc" data-tab="library">Mediathek</button>
+      </nav>
+      <div class="top-meta">
+        <span class="acct" id="acct"></span>
+        <span class="clock" id="clock">--:--</span>
+      </div>
+    </header>
+    <main id="main">
+      <section id="scr-home" class="screen on"></section>
+      <section id="scr-explore" class="screen"></section>
+      <section id="scr-search" class="screen"></section>
+      <section id="scr-library" class="screen"></section>
+      <section id="scr-collection" class="screen"></section>
+    </main>
+    <div id="nowbar" class="nowbar" style="display:none"></div>
+  </div>
+
+  <div id="player" class="overlay" role="dialog" aria-label="Player"></div>
+  <div id="lyrics" class="overlay" role="dialog" aria-label="Songtext"></div>
+  <div id="queue" class="overlay" role="dialog" aria-label="Warteschlange"></div>
+  <div id="blocked" class="overlay" role="dialog" aria-label="Ton starten"></div>
+  <div id="pair" class="overlay pair on" role="dialog" aria-label="Mit dem Handy verbinden"></div>
+  <div id="toast" class="toast" role="status"></div>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script src="js/core.js"></script>
+<script src="js/tv.js"></script>
+</body>
+</html>

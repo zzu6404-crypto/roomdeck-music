@@ -105,11 +105,9 @@ public class PlaybackService extends Service {
     /** JS → native: static now-playing snapshot (item, lyrics). Stored for the next /tvnow push. */
     public static void pushTv(String json) {
         if (json == null) return;
-        PlaybackService s = inst;
-        if (s != null) {
-            MusicServer srv = MusicServer.getShared();
-            if (srv != null) srv.setTvNow(json);
-        }
+        /* 1.5.0: also write /tvnow when the service is not running (idle snapshot after TV mode, phone paused). */
+        MusicServer srv = MusicServer.getShared();
+        if (srv != null) srv.setTvNow(json);
     }
 
     /** Activity is going away: stop playback bookkeeping and the notification. */

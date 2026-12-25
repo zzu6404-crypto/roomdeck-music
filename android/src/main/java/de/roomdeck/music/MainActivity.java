@@ -46,7 +46,7 @@ import java.util.Locale;
  * local HTTP server so audio streaming and the YouTube Music proxy are same-origin.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.4.2";
+    private static final String VERSION = "1.5.0";
     private static final String HELPER_PACKAGE = "nl.madebypatrick.apps2samsung";
     /* 3.3.3-beta fixes the wrong signature when installing under a new package id (install failed[118]). */
     private static final String HELPER_URL = "https://github.com/Apps2Samsung/Apps2Samsung/releases/download/v3.3.3-beta/Apps2Samsung-v3.3.3-beta-android.apk";

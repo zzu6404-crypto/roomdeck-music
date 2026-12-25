@@ -61,7 +61,10 @@ public class MusicServer {
     private volatile boolean running;
     private volatile String tvState = "";
     private volatile String tvNow = "";
+    private volatile String tvLive = "";
+    private volatile long tvLiveAt = 0L;
     private final ArrayList<String> tvCmds = new ArrayList<String>();
+    private final ArrayList<String> tvCtrlCmds = new ArrayList<String>();
     private File wgtFile;
     private static volatile MusicServer shared;
 
@@ -356,7 +359,7 @@ public class MusicServer {
             if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
             JSONObject o = new JSONObject();
             o.put("app", APP_NAME);
-            o.put("version", "1.4.2");
+            o.put("version", "1.5.0");
             o.put("ok", true);
             o.put("loggedIn", YtAuth.isLoggedIn(ctx));
             o.put("name", YtAuth.isLoggedIn(ctx) ? YtAuth.name(ctx) : "");
@@ -375,6 +378,69 @@ public class MusicServer {
             }
             if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
             sendJson(out, 200, tvState.length() > 0 ? tvState : "{}");
+            return;
+        }
+
+        if (path.equals("/tvlive")) {
+            /* 1.5.0: state of the RoomDeck Music TV app (TV -> phone). GET adds ageMs so the phone can detect a TV that went away. */
+            if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
+            if (method.equals("POST")) {
+                String body = new String(bodyBytes, "UTF-8");
+                if (body.length() == 0 || body.length() > 262144) { sendJson(out, 400, "{\"error\":\"bad state\"}"); return; }
+                tvLive = body;
+                tvLiveAt = System.currentTimeMillis();
+                sendJson(out, 200, "{\"ok\":true}");
+                return;
+            }
+            if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
+            String live = tvLive;
+            if (live.length() == 0) { sendJson(out, 200, "{}"); return; }
+            try {
+                JSONObject lo = new JSONObject(live);
+                lo.put("ageMs", Math.max(0L, System.currentTimeMillis() - tvLiveAt));
+                sendJson(out, 200, lo.toString(), true);
+            } catch (Exception e) {
+                sendJson(out, 200, live, true);
+            }
+            return;
+        }
+
+        if (path.equals("/tvcmd")) {
+            /* 1.5.0: remote commands from the phone to the RoomDeck Music TV app. GET returns {"cmds":[{cmd,pos?,index?}]} and clears the queue. */
+            if (!keyOk) { sendJson(out, 403, "{\"error\":\"key\"}"); return; }
+            if (method.equals("POST")) {
+                String body = new String(bodyBytes, "UTF-8");
+                String cmd = "";
+                int index = -1;
+                try {
+                    JSONObject req = new JSONObject(body);
+                    cmd = req.optString("cmd", "");
+                    index = req.optInt("index", -1);
+                } catch (Exception e) { cmd = ""; }
+                boolean ok = cmd.equals("prev") || cmd.equals("toggle") || cmd.equals("next") || cmd.equals("stop")
+                        || cmd.equals("play") || cmd.equals("pause") || cmd.equals("seek") || cmd.equals("shuffle")
+                        || cmd.equals("repeat") || cmd.equals("qplay") || cmd.equals("qremove");
+                if (!ok) { sendJson(out, 400, "{\"error\":\"bad cmd\"}"); return; }
+                if ((cmd.equals("qplay") || cmd.equals("qremove")) && (index < 0 || index > 5000)) {
+                    sendJson(out, 400, "{\"error\":\"bad index\"}"); return;
+                }
+                synchronized (tvCtrlCmds) {
+                    if (tvCtrlCmds.size() < 40) tvCtrlCmds.add(body);
+                }
+                sendJson(out, 200, "{\"ok\":true}");
+                return;
+            }
+            if (!method.equals("GET")) { sendJson(out, 405, "{\"error\":\"GET or POST\"}"); return; }
+            JSONArray carr = new JSONArray();
+            synchronized (tvCtrlCmds) {
+                for (int i = 0; i < tvCtrlCmds.size(); i++) {
+                    try { carr.put(new JSONObject(tvCtrlCmds.get(i))); } catch (Exception e) { /* skip malformed */ }
+                }
+                tvCtrlCmds.clear();
+            }
+            JSONObject cres = new JSONObject();
+            cres.put("cmds", carr);
+            sendJson(out, 200, cres.toString(), true);
             return;
         }
 
