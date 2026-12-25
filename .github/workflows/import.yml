@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Payload-ZIP-URL"
+        description: "Payload-Seite oder direkte ZIP-URL"
         required: true
       sha:
         description: "Payload SHA-256"
@@ -29,7 +29,15 @@ jobs:
           SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64)" "$URL" -o /tmp/payload.zip
+          UA="Mozilla/5.0 (X11; Linux x86_64)"
+          DL="$URL"
+          case "$URL" in
+            *"/dl/"*) ;;
+            *) DL="$(curl -fsSL -A "$UA" "$URL" | grep -oE 'https://tmpfiles\.org/dl/[^"]+' | head -1)" ;;
+          esac
+          echo "Download: $DL"
+          test -n "$DL"
+          curl -fsSL -A "$UA" "$DL" -o /tmp/payload.zip
           ls -la /tmp/payload.zip
           echo "$SHA  /tmp/payload.zip" | sha256sum -c -
           rm -rf /tmp/p && mkdir -p /tmp/p
